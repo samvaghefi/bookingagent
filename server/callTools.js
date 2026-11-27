@@ -23,10 +23,18 @@ function todayLine(tz) {
   return `Today is ${now.toFormat('cccc, LLLL d, yyyy')} and it is ${now.toFormat('h:mm a')}.`;
 }
 
-function withWho(teamMember, freeMembers) {
-  if (teamMember) return ` with ${teamMember}`;
-  if (freeMembers && freeMembers.length === 1) return ` with ${freeMembers[0]}`;
-  return '';
+// "A", "A or B", "A, B or C"
+function orList(items) {
+  if (items.length <= 1) return items[0] || '';
+  return `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
+}
+
+// "Aiden Clarke (Stylist)" using the team list
+function withRoles(names, members) {
+  return names.map(n => {
+    const m = members.find(x => x.name === n);
+    return m && m.role ? `${n} (${m.role})` : n;
+  });
 }
 
 function altText(alts, tz, originalDate) {
@@ -45,6 +53,7 @@ const REASONS = {
   past: 'that time has already passed',
   blocked: "the shop isn't taking bookings then",
   member_busy: 'they are already booked then',
+  member_not_eligible: "they don't do this service",
   busy: "we're fully booked then",
 };
 
@@ -64,9 +73,14 @@ async function handleCheckAvailability(business, args = {}, { onAvailable } = {}
   const member = availability.findMember(members, args.preferredBarber);
   const unknownMember = args.preferredBarber && !member && !['anyone', 'any', 'no preference', 'none'].includes(String(args.preferredBarber).trim().toLowerCase());
   const teamMember = member ? member.name : undefined;
-  const memberNote = unknownMember
-    ? ` There is no team member called "${args.preferredBarber}". The team is: ${members.map(m => m.name).join(', ') || 'just the owner'}. These times are for anyone.`
-    : '';
+  // Only ever name people who do this service (never the whole team by default)
+  const label = m => (m.role ? `${m.name} (${m.role})` : m.name);
+  const teamNote = team => (!team || !team.length || members.length < 2 ? ''
+    : team.length === 1 ? ` Only ${label(team[0])} does this service.`
+    : ` Team members who do this service: ${team.map(label).join(', ')}. Only offer these names.`);
+  const memberNote = team => (unknownMember
+    ? ` There is no team member called "${args.preferredBarber}".${teamNote(team) || ' These times are for anyone.'}`
+    : '');
 
   const when = spokenDate(date, tz);
 
@@ -74,25 +88,40 @@ async function handleCheckAvailability(business, args = {}, { onAvailable } = {}
     const at = parseTime(args.time);
     if (at == null) return `${head} I couldn't read the time "${args.time}". Use 24-hour HH:MM, like 14:30.`;
     const r = await availability.checkSlot(business, { date, time: args.time, service: args.service, teamMember });
+    const free = withRoles(r.freeMembers || [], members);
     if (r.available) {
-      if (onAvailable) onAvailable({ date, time: args.time, service: args.service, preferredBarber: teamMember || (r.freeMembers && r.freeMembers.length === 1 ? r.freeMembers[0] : null) });
-      return `${head} Yes, ${spokenTime(at)} on ${when} is available${withWho(teamMember, r.freeMembers)} (${spokenDuration(r.duration)}).${memberNote} You can book it.`;
+      const onlyOne = r.freeMembers && r.freeMembers.length === 1 ? r.freeMembers[0] : null;
+      if (onAvailable) onAvailable({ date, time: args.time, service: args.service, preferredBarber: teamMember || onlyOne });
+      const who = teamMember ? ` with ${teamMember}`
+        : onlyOne ? ` with ${free[0]}`
+        : free.length ? `. Free for this service then: ${orList(free)}. If the caller wants someone, offer only these names` : '';
+      return `${head} Yes, ${spokenTime(at)} on ${when} is available${who} (${spokenDuration(r.duration)}).${memberNote(r.team)} You can book it.`;
+    }
+
+    // They asked for someone: say who else could take that time, then that person's next times
+    const others = withRoles(r.othersFree || [], members);
+    const othersText = others.length ? ` Free at ${spokenTime(at)} for this service instead: ${orList(others)}.` : '';
+    if (r.reason === 'member_not_eligible') {
+      return `${head} ${teamMember} doesn't do ${args.service}.${teamNote(r.team)}${othersText} If the caller wants ${teamMember}, call lookupService to find the service at their level, then check again.`;
     }
     const why = REASONS[r.reason] || 'it is not available';
-    return `${head} ${spokenTime(at)} on ${when} is NOT available${teamMember ? ` with ${teamMember}` : ''}: ${why}. ${altText(r.alternatives, tz, date)}${memberNote} Only offer these times.`;
+    if (teamMember && r.reason === 'member_busy') {
+      return `${head} ${spokenTime(at)} on ${when} is NOT available with ${teamMember}: ${why}.${othersText} ${others.length ? `Or, with ${teamMember}: ` : ''}${altText(r.alternatives, tz, date)} Only offer these times and names.`;
+    }
+    return `${head} ${spokenTime(at)} on ${when} is NOT available${teamMember ? ` with ${teamMember}` : ''}: ${why}. ${altText(r.alternatives, tz, date)}${memberNote(r.team)} Only offer these times.`;
   }
 
   const day = await availability.getDayAvailability(business, date, { service: args.service, teamMember });
   if (day.closed) {
     const r = await availability.checkSlot(business, { date, time: '00:00', service: args.service, teamMember });
-    return `${head} The shop is closed on ${when}. ${altText(r.alternatives, tz, date)}${memberNote} Only offer these times.`;
+    return `${head} The shop is closed on ${when}. ${altText(r.alternatives, tz, date)}${memberNote(r.team)} Only offer these times.`;
   }
   const ranges = describeRanges(day.slots);
   if (!ranges) {
     const r = await availability.checkSlot(business, { date, time: '23:59', service: args.service, teamMember });
-    return `${head} There are no open times on ${when}${teamMember ? ` with ${teamMember}` : ''}. ${altText(r.alternatives, tz, date)}${memberNote} Only offer these times.`;
+    return `${head} There are no open times on ${when}${teamMember ? ` with ${teamMember}` : ''}. ${altText(r.alternatives, tz, date)}${memberNote(r.team)} Only offer these times.`;
   }
-  return `${head} Open start times on ${when}${teamMember ? ` with ${teamMember}` : ''} for an appointment that takes ${spokenDuration(day.duration)}: ${ranges} (every thirty minutes).${memberNote} Only offer times from this list.`;
+  return `${head} Open start times on ${when}${teamMember ? ` with ${teamMember}` : ''} for an appointment that takes ${spokenDuration(day.duration)}: ${ranges} (every thirty minutes).${unknownMember ? memberNote(day.team) : (teamMember ? '' : teamNote(day.team))} Only offer times from this list. To see who is free, check the time the caller picks.`;
 }
 
 /**

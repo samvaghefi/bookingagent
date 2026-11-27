@@ -101,18 +101,48 @@ function findMember(members, name) {
 }
 
 // Service length from the shop's menu (exact name first, then partial match)
+// A service on the menu by name (exact first, then partial match)
+function findService(services, name) {
+  const n = norm(name);
+  const list = services || [];
+  return list.find(s => norm(s.name) === n)
+    || list.find(s => n && (norm(s.name).includes(n) || n.includes(norm(s.name))))
+    || null;
+}
+
 // Several services ("A + B", or an array) add up.
 function serviceDuration(services, serviceName) {
   const names = splitServiceNames(serviceName);
   if (!names.length) return DEFAULT_DURATION;
-  const list = services || [];
   return names.reduce((total, name) => {
-    const n = norm(name);
-    const hit = list.find(s => norm(s.name) === n)
-      || list.find(s => n && (norm(s.name).includes(n) || n.includes(norm(s.name))));
+    const hit = findService(services, name);
     const d = hit && parseInt(hit.duration_minutes, 10);
     return total + (d > 0 ? d : DEFAULT_DURATION);
   }, 0);
+}
+
+/**
+ * Who on the team does these services (Settings → Services → "Who does this").
+ * A member qualifies if their role is in staff_roles or their name is in
+ * staff_members. Several services: they must do all of them.
+ * Returns normalised member names, or null when anyone can do it. A setting that
+ * matches nobody on the team is ignored, so a typo never blocks all bookings.
+ */
+function eligibleMembers(services, serviceName, members) {
+  const names = splitServiceNames(serviceName);
+  if (!names.length || !(members || []).length) return null;
+  let allowed = null;
+  for (const name of names) {
+    const svc = findService(services, name);
+    if (!svc) continue;
+    const roles = (svc.staff_roles || []).map(norm).filter(Boolean);
+    const people = (svc.staff_members || []).map(norm).filter(Boolean);
+    if (!roles.length && !people.length) continue;
+    const ok = members.filter(m => roles.includes(norm(m.role)) || people.includes(norm(m.name))).map(m => norm(m.name));
+    if (!ok.length) continue;
+    allowed = allowed ? allowed.filter(n => ok.includes(n)) : ok;
+  }
+  return allowed;
 }
 
 function overlaps(aStart, aEnd, bStart, bEnd) {
@@ -152,6 +182,7 @@ function blocksForDate(blockRows, date, tz) {
  * @param {number|null} p.nowMinutes  minutes now if the date is today, -1 if in the past, null if future
  * @param {number} p.duration      minutes needed
  * @param {string} [p.teamMember]  requested member name
+ * @param {string[]|null} [p.eligible] normalised names of members who do the service (null = anyone)
  * @param {number} [p.step]        slot spacing in minutes
  * @param {number} [p.at]          check only this start time (minutes)
  */
@@ -189,14 +220,17 @@ function computeDay(p) {
     const unassigned = (p.bookings || []).filter(b =>
       (!b.member || !known.has(norm(b.member))) && overlaps(start, end, b.start, b.end)).length;
 
+    const canDo = m => !p.eligible || !m.name || p.eligible.includes(memberKey(m));
     if (requested) {
+      if (!canDo(requested)) return { available: false, reason: 'member_not_eligible' };
       const isFree = free.some(m => memberKey(m) === memberKey(requested));
       if (!isFree) return { available: false, reason: 'member_busy' };
       if (free.length - 1 < unassigned) return { available: false, reason: 'busy' };
       return { available: true, freeMembers: [requested.name] };
     }
-    if (free.length <= unassigned) return { available: false, reason: 'busy' };
-    return { available: true, freeMembers: free.map(m => m.name).filter(Boolean) };
+    const freeForService = free.filter(canDo);
+    if (free.length <= unassigned || !freeForService.length) return { available: false, reason: 'busy' };
+    return { available: true, freeMembers: freeForService.map(m => m.name).filter(Boolean) };
   };
 
   if (p.at != null) {
@@ -310,7 +344,7 @@ async function loadContext(business, fromDate, toDate, { includeGoogle = true } 
   const members = normalizeMembers(business);
 
   const [{ data: services }, { data: bookings, error: bookingsErr }, blocksRes] = await Promise.all([
-    supabase.from('services').select('name, duration_minutes').eq('business_id', business.id),
+    supabase.from('services').select('*').eq('business_id', business.id),
     supabase.from('bookings')
       .select('id, customer_name, appointment_date, appointment_time, duration_minutes, preferred_barber, service_ids, status')
       .eq('business_id', business.id)
@@ -363,7 +397,18 @@ function dayInputs(ctx, date) {
 async function getDayAvailability(business, date, opts = {}) {
   const ctx = opts.ctx || await module.exports.loadContext(business, date, date);
   const duration = opts.durationMinutes || serviceDuration(ctx.services, opts.service);
-  return { date, timezone: ctx.tz, ...computeDay({ ...dayInputs(ctx, date), duration, teamMember: opts.teamMember, step: opts.step }) };
+  const eligible = eligibleMembers(ctx.services, opts.service, ctx.members);
+  return {
+    date, timezone: ctx.tz, team: teamFor(ctx.members, eligible),
+    ...computeDay({ ...dayInputs(ctx, date), duration, teamMember: opts.teamMember, eligible, step: opts.step }),
+  };
+}
+
+// Members who do the service, as [{ name, role }] (whole team when anyone can)
+function teamFor(members, eligible) {
+  return (members || [])
+    .filter(m => m.name && (!eligible || eligible.includes(norm(m.name))))
+    .map(m => ({ name: m.name, role: m.role || '' }));
 }
 
 // Check one start time. Returns { available, reason, duration, alternatives }
@@ -372,15 +417,23 @@ async function checkSlot(business, { date, time, service, teamMember, durationMi
   const at = parseTime(time);
   const ctx = await module.exports.loadContext(business, date, DateTime.fromISO(date, { zone: tz }).plus({ days: 7 }).toISODate());
   const duration = durationMinutes || serviceDuration(ctx.services, service);
-  const day = computeDay({ ...dayInputs(ctx, date), duration, teamMember, at: at == null ? -9999 : at });
+  const eligible = eligibleMembers(ctx.services, service, ctx.members);
+  const inputs = dayInputs(ctx, date);
+  const day = computeDay({ ...inputs, duration, teamMember, eligible, at: at == null ? -9999 : at });
   const check = day.closed ? { available: false, reason: 'closed' } : day.check;
-  const alternatives = check.available ? [] : findAlternatives(ctx, date, at, duration, teamMember);
-  return { date, time: at == null ? null : toHHMM(at), duration, timezone: tz, ...check, alternatives };
+  // Asked for someone who is busy (or doesn't do this service): who else could take that time?
+  let othersFree = [];
+  if (!check.available && teamMember && !day.closed && at != null) {
+    const anyone = computeDay({ ...inputs, duration, eligible, at }).check;
+    if (anyone && anyone.available) othersFree = anyone.freeMembers.filter(n => norm(n) !== norm(teamMember));
+  }
+  const alternatives = check.available || check.reason === 'member_not_eligible' ? [] : findAlternatives(ctx, date, at, duration, teamMember, eligible);
+  return { date, time: at == null ? null : toHHMM(at), duration, timezone: tz, team: teamFor(ctx.members, eligible), ...check, othersFree, alternatives };
 }
 
 // Nearest free times on the same day, else the first free times in the next 7 days
-function findAlternatives(ctx, date, at, duration, teamMember, count = 3) {
-  const same = computeDay({ ...dayInputs(ctx, date), duration, teamMember });
+function findAlternatives(ctx, date, at, duration, teamMember, eligible = null, count = 3) {
+  const same = computeDay({ ...dayInputs(ctx, date), duration, teamMember, eligible });
   const free = (same.slots || []).filter(s => s.available);
   if (free.length) {
     const target = at == null ? 0 : at;
@@ -392,7 +445,7 @@ function findAlternatives(ctx, date, at, duration, teamMember, count = 3) {
   }
   for (let i = 1; i <= 7; i++) {
     const d = DateTime.fromISO(date, { zone: ctx.tz }).plus({ days: i }).toISODate();
-    const day = computeDay({ ...dayInputs(ctx, d), duration, teamMember });
+    const day = computeDay({ ...dayInputs(ctx, d), duration, teamMember, eligible });
     const open = (day.slots || []).filter(s => s.available);
     if (open.length) return open.slice(0, count).map(s => ({ date: d, time: s.time, minutes: s.minutes }));
   }
@@ -418,7 +471,7 @@ function describeRanges(slots, step = SLOT_STEP) {
 module.exports = {
   // pure
   computeDay, blocksForDate, intervalsForDate, parseTime, parseDate, toHHMM, spokenTime, spokenDate,
-  loadServices, serviceDuration, findMember, normalizeMembers, describeRanges, DAY_KEYS, DEFAULT_TZ, DEFAULT_DAY_HOURS,
+  loadServices, serviceDuration, eligibleMembers, findService, findMember, normalizeMembers, describeRanges, DAY_KEYS, DEFAULT_TZ, DEFAULT_DAY_HOURS,
   // data
   loadContext, dayInputs, getDayAvailability, checkSlot, findAlternatives,
 };

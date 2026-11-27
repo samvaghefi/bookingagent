@@ -369,6 +369,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .svc-grid { grid-template-columns: minmax(0, 1fr) 120px 140px 92px; }
 .svc-cats { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .svc-cats .field { margin: 0; }
+.svc-staff { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  min-height: var(--control-h-sm); padding: 0 14px; border-radius: 999px; border: 1px solid var(--rule);
+  background: var(--sheet); color: var(--graphite); font: inherit; font-size: 14px; cursor: pointer;
+}
+.chip:hover { border-color: var(--rule-strong); }
+.chip:focus-visible { outline: 3px solid var(--ink-soft); outline-offset: 2px; border-color: var(--ink); }
+.chip--on { background: var(--ink-soft); border-color: var(--ink); color: var(--ink-deep); font-weight: 700; }
 .svc-group { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-top: 14px; padding-bottom: 8px; background: var(--tint); }
 .svc-group-name { font-family: var(--f-display); font-size: 15px; font-weight: 700; color: var(--graphite); }
 .svc-group-count { font-size: 13px; color: var(--graphite-2); }

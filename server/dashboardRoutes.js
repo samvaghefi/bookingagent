@@ -7,7 +7,7 @@ const QRCode = require('qrcode');
 const queueService = require('./queueService');
 const { rebuildAndPatchVapiPrompt } = require('./vapiService');
 const { fetchAll } = require('./fetchAll');
-const { sortServices, cleanLabel } = require('./serviceMenu');
+const { sortServices, cleanLabel, cleanList } = require('./serviceMenu');
 const { isLockedAccount, LOCKED_MESSAGE } = require('./lockedAccounts');
 const bcrypt = require('bcryptjs');
 const { DateTime } = require('luxon');
@@ -172,6 +172,7 @@ const SLOT_REASONS = {
   blocked: "That time is blocked off on your calendar.",
   busy: 'That time is already booked.',
   member_busy: 'That team member is already booked then.',
+  member_not_eligible: "That team member doesn't do this service (Settings → Services → Who does this).",
 };
 
 router.post('/api/bookings', async (req, res) => {
@@ -481,6 +482,7 @@ router.post('/api/services', async (req, res) => {
       .insert({
         business_id: req.business.id, name, price, duration_minutes, description,
         category: cleanLabel(req.body.category), subcategory: cleanLabel(req.body.subcategory), sort_order,
+        staff_roles: cleanList(req.body.staff_roles), staff_members: cleanList(req.body.staff_members),
       })
       .select()
       .single();
@@ -520,6 +522,8 @@ router.put('/api/services/replace', async (req, res) => {
         category:         cleanLabel(s.category),
         subcategory:      cleanLabel(s.subcategory),
         sort_order:       Number.isFinite(s.sort_order) ? s.sort_order : i + 1,
+        staff_roles:      cleanList(s.staff_roles),
+        staff_members:    cleanList(s.staff_members),
       }))
       .filter(s => s.name && s.name.trim());
 
@@ -559,6 +563,7 @@ router.put('/api/services/:id', async (req, res) => {
     const updates = {};
     allowed.forEach(f => { if (req.body[f] !== undefined) updates[f] = req.body[f]; });
     ['category', 'subcategory'].forEach(f => { if (req.body[f] !== undefined) updates[f] = cleanLabel(req.body[f]); });
+    ['staff_roles', 'staff_members'].forEach(f => { if (req.body[f] !== undefined) updates[f] = cleanList(req.body[f]); });
     if (req.body.sort_order !== undefined) {
       const n = parseInt(req.body.sort_order, 10);
       updates.sort_order = Number.isFinite(n) ? n : null;

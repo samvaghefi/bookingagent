@@ -117,6 +117,7 @@ router.get('/api/book/:businessId/availability', async (req, res) => {
     // Same rules as phone bookings: hours, bookings, blocked time, Google Calendar
     const day = await availability.getDayAvailability(business, date, {
       durationMinutes: duration,
+      service: req.query.service ? String(req.query.service).slice(0, 500) : undefined, // "A + B": who does it
       teamMember: barberName || undefined,
     });
     if (day.closed) return res.json({ slots: [], closed: true });
@@ -124,7 +125,7 @@ router.get('/api/book/:businessId/availability', async (req, res) => {
     // Past times aren't shown at all (as before); the rest come with available true/false
     const slots = day.slots
       .filter(s => s.reason !== 'past')
-      .map(s => ({ time: s.time, available: s.available }));
+      .map(s => ({ time: s.time, available: s.available, freeMembers: s.available ? (s.freeMembers || []) : [] }));
     res.json({ slots, closed: false });
   } catch (err) {
     console.error('GET /api/book/:businessId/availability error:', err.message);

@@ -144,7 +144,7 @@ const cfg        = window.__BOOKING_CONFIG__ || {};
 const businessId = cfg.businessId;
 
 const state = {
-  services: [], date: null, time: null, barberName: null, info: null,
+  services: [], date: null, time: null, barberName: null, info: null, slots: [],
   customerName: '', customerPhone: '', customerEmail: '', specialRequests: '',
 };
 
@@ -280,11 +280,11 @@ document.getElementById('dateInput').addEventListener('change', function () {
 function loadSlots() {
   document.getElementById('slotContainer').innerHTML = '<p class="msg">Checking availability…</p>';
   const totalDuration = state.services.reduce((sum, s) => sum + (s.duration_minutes || 60), 0) || 60;
-  const params = new URLSearchParams({ date: state.date, duration: totalDuration });
+  const params = new URLSearchParams({ date: state.date, duration: totalDuration, service: state.services.map(s => s.name).join(' + ') });
   if (state.barberName) params.append('barberName', state.barberName);
   fetch(`/api/book/${businessId}/availability?${params}`)
     .then(r => r.json())
-    .then(renderSlots)
+    .then(data => { state.slots = data.slots || []; renderSlots(data); })
     .catch(() => {
       document.getElementById('slotContainer').innerHTML = '<p class="msg err">Failed to load slots. Try again.</p>';
     });
@@ -323,9 +323,15 @@ function teamMemberLabel(bizType) {
 
 function populateBarbers() {
   const sel      = document.getElementById('barberSelect');
-  const barbers  = state.info?.business?.barbers || [];
+  const team     = state.info?.business?.barbers || [];
   const bizType  = state.info?.business?.business_type || '';
+  // Only people who do the chosen services and are free at the chosen time
+  const slot     = (state.slots || []).find(s => s.time === state.time);
+  // (times loaded for one chosen person only list that person, so keep the full team then)
+  const freeNow  = !state.barberName && slot && Array.isArray(slot.freeMembers) && slot.freeMembers.length ? slot.freeMembers : null;
+  const barbers  = freeNow ? team.filter(b => freeNow.includes(b.name)) : team;
   while (sel.options.length > 1) sel.remove(1);
+  if (state.barberName && !barbers.some(b => b.name === state.barberName)) state.barberName = null;
   barbers.forEach(b => {
     const optLabel = b.role ? `${b.name} — ${b.role}` : b.name;
     sel.appendChild(new Option(optLabel, b.name));
@@ -342,7 +348,7 @@ document.addEventListener('change', function (e) {
   if (!state.date || !state.time) return;
   // Re-check if the chosen slot is still available for the new barber
   const totalDuration = state.services.reduce((sum, s) => sum + (s.duration_minutes || 60), 0) || 60;
-  const params = new URLSearchParams({ date: state.date, duration: totalDuration });
+  const params = new URLSearchParams({ date: state.date, duration: totalDuration, service: state.services.map(s => s.name).join(' + ') });
   if (state.barberName) params.append('barberName', state.barberName);
   fetch(`/api/book/${businessId}/availability?${params}`)
     .then(r => r.json())

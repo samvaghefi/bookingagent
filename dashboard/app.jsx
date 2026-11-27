@@ -1408,7 +1408,7 @@ function SettingsPage({ tab, go, onBusinessUpdated }) {
           {current === 'business' && <BusinessSettings business={business} onSaved={patchBusiness} />}
           {current === 'hours'    && <HoursSettings business={business} onSaved={patchBusiness} go={go} />}
           {current === 'calendar' && <CalendarSettings business={business} go={go} />}
-          {current === 'services' && <ServicesSettings services={services} setServices={setServices} />}
+          {current === 'services' && <ServicesSettings services={services} setServices={setServices} team={normalizeTeam(business.team_members || business.barbers)} />}
           {current === 'team'     && <TeamSettings business={business} onSaved={patchBusiness} go={go} />}
           {current === 'booking'  && <BookingPageSettings business={business} onSaved={patchBusiness} go={go} />}
           {current === 'deposits' && <DepositSettings business={business} onSaved={patchBusiness} />}
@@ -2002,11 +2002,44 @@ function groupServicesByCategory(list) {
   return { categorized, groups };
 }
 
+// "Who does this" for one service: everyone, or chosen roles and/or people.
+// value = { staff_roles: [], staff_members: [] }; both empty = everyone.
+function StaffPicker({ team, value, onChange, idPrefix }) {
+  const roles = uniqueLabels(team.map(m => m.role));
+  const people = team.filter(m => m.name);
+  if (people.length < 2) return null;
+  const selRoles = value.staff_roles || [];
+  const selPeople = value.staff_members || [];
+  const everyone = !selRoles.length && !selPeople.length;
+  const toggle = (key, list, item) => onChange({ [key]: list.includes(item) ? list.filter(x => x !== item) : [...list, item] });
+  const chip = (label, on, onClick, key) => (
+    <button key={key} type="button" className={`chip ${on ? 'chip--on' : ''}`} aria-pressed={on} onClick={onClick}>{label}</button>
+  );
+  return (
+    <div className="svc-staff" role="group" aria-labelledby={`${idPrefix}-staff`}>
+      <span id={`${idPrefix}-staff`} className="field-label">Who does this</span>
+      <div className="chip-row">
+        {chip('Everyone', everyone, () => onChange({ staff_roles: [], staff_members: [] }), 'all')}
+        {roles.map(r => chip(r, selRoles.includes(r), () => toggle('staff_roles', selRoles, r), `r-${r}`))}
+      </div>
+      <div className="chip-row">
+        {people.map(m => chip(m.name, selPeople.includes(m.name), () => toggle('staff_members', selPeople, m.name), `p-${m.name}`))}
+      </div>
+      <span className="field-hint">Pick roles, people, or both. The AI receptionist and booking page only offer these team members for this service.</span>
+    </div>
+  );
+}
+
+function staffSummary(s) {
+  const parts = [...(s.staff_roles || []), ...(s.staff_members || [])];
+  return parts.length ? `Done by ${parts.join(', ')}` : '';
+}
+
 const uniqueLabels = values => [...new Set(values.map(v => (v || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
-function ServicesSettings({ services, setServices }) {
+function ServicesSettings({ services, setServices, team = [] }) {
   const toast = useToast();
-  const blank = { name: '', price: '', duration_minutes: '30', category: '', subcategory: '' };
+  const blank = { name: '', price: '', duration_minutes: '30', category: '', subcategory: '', staff_roles: [], staff_members: [] };
   const [draft, setDraft] = useState(blank);
   const [adding, setAdding] = useState(false);
   const [editId, setEditId] = useState(null);
@@ -2021,6 +2054,8 @@ function ServicesSettings({ services, setServices }) {
     duration_minutes: s.duration_minutes === '' ? null : parseInt(s.duration_minutes, 10),
     category: (s.category || '').trim() || null,
     subcategory: (s.subcategory || '').trim() || null,
+    staff_roles: s.staff_roles || [],
+    staff_members: s.staff_members || [],
   });
   const { categorized, groups } = groupServicesByCategory(services);
   const categoryOptions = uniqueLabels(services.map(s => s.category));
@@ -2110,18 +2145,19 @@ function ServicesSettings({ services, setServices }) {
               <button className="btn btn--ghost btn--sm btn--icon" aria-label="Cancel editing" onClick={() => setEditId(null)}><Icon name="x" /></button>
             </div>
             {CategoryInputs({ value: edit, onChange: patch => setEdit(x => ({ ...x, ...patch })), idPrefix: `svc-edit-${s.id}` })}
+            <StaffPicker team={team} value={edit} onChange={patch => setEdit(x => ({ ...x, ...patch }))} idPrefix={`svc-edit-${s.id}`} />
           </div>
         ) : (
           <div key={s.id} className="list-row svc-grid">
             <div className="svc-name">
               <div className="cell-name">{s.name}</div>
-              {(s.subcategory || s.description) && <div className="cell-sub">{[s.subcategory, s.description].filter(Boolean).join(' · ')}</div>}
+              {(s.subcategory || s.description || staffSummary(s)) && <div className="cell-sub">{[s.subcategory, staffSummary(s), s.description].filter(Boolean).join(' · ')}</div>}
             </div>
             <span className="num">{s.price != null && s.price !== '' ? fmtMoney(s.price, Number(s.price) % 1 ? 2 : 0) : <span className="muted">-</span>}</span>
             <span className="num">{s.duration_minutes ? `${s.duration_minutes} min` : <span className="muted">-</span>}</span>
             <div className="list-actions">
               <button className="btn btn--ghost btn--sm btn--icon" title="Edit" aria-label={`Edit ${s.name}`}
-                onClick={() => { setEditId(s.id); setEdit({ name: s.name || '', price: s.price ?? '', duration_minutes: s.duration_minutes ?? '', category: s.category || '', subcategory: s.subcategory || '' }); }}>
+                onClick={() => { setEditId(s.id); setEdit({ name: s.name || '', price: s.price ?? '', duration_minutes: s.duration_minutes ?? '', category: s.category || '', subcategory: s.subcategory || '', staff_roles: s.staff_roles || [], staff_members: s.staff_members || [] }); }}>
                 <Icon name="edit" />
               </button>
               <button className="btn btn--ghost btn--sm btn--icon" title="Remove" aria-label={`Remove ${s.name}`} onClick={() => setToDelete(s)}>
@@ -2140,6 +2176,7 @@ function ServicesSettings({ services, setServices }) {
             <button type="submit" className="btn btn--primary btn--sm" disabled={adding || !draft.name.trim()}><Icon name="plus" />{adding ? 'Adding…' : 'Add'}</button>
           </div>
           {CategoryInputs({ value: draft, onChange: patch => setDraft(d => ({ ...d, ...patch })), idPrefix: 'svc-new' })}
+          <StaffPicker team={team} value={draft} onChange={patch => setDraft(d => ({ ...d, ...patch }))} idPrefix="svc-new" />
         </form>
       </div>
       <datalist id="svc-category-options">{categoryOptions.map(c => <option key={c} value={c} />)}</datalist>

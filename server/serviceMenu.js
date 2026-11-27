@@ -93,4 +93,16 @@ function splitServiceNames(service) {
     .filter(Boolean);
 }
 
-module.exports = { buildMenu, sortServices, optionLabel, cleanLabel, splitServiceNames, OTHER };
+// ["Stylist", " stylist ", ""] → ["Stylist"]; empty → null (= everyone)
+function cleanList(value) {
+  if (!Array.isArray(value)) return null;
+  const seen = new Set();
+  const out = [];
+  for (const v of value) {
+    const c = cleanLabel(v);
+    if (c && !seen.has(c.toLowerCase())) { seen.add(c.toLowerCase()); out.push(c); }
+  }
+  return out.length ? out.slice(0, 50) : null;
+}
+
+module.exports = { buildMenu, sortServices, optionLabel, cleanLabel, cleanList, splitServiceNames, OTHER };

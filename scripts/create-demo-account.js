@@ -8,7 +8,7 @@
  *   node scripts/create-demo-account.js --reset-data               # new sample bookings/clients/walk-ins around the
  *                                                                  # shop's CURRENT hours and menu (keeps dashboard edits),
  *                                                                  # and sets categories on Framar's services
- *   node scripts/create-demo-account.js --categorize               # only set categories on Framar's services
+ *   node scripts/create-demo-account.js --categorize               # only set categories and who does each service
  *   node scripts/create-demo-account.js --reset-shop               # also reset details, hours, team and menu to Framar's
  *   node scripts/create-demo-account.js --no-phone                 # skip buying a phone number / AI
  *   node scripts/create-demo-account.js --password '<new>'         # change the demo password
@@ -103,7 +103,18 @@ const SERVICES = [
   ['Set and Style Finish', 90, 60, DRESSING, null],
   ['Updo Style', 140, 60, DRESSING, null],
   ['Set and Updo Style', 170, 90, DRESSING, null],
-].map(([name, price, duration_minutes, category, subcategory], i) => ({ name, price, duration_minutes, category, subcategory, sort_order: i + 1, is_active: true }));
+].map(([name, price, duration_minutes, category, subcategory], i) => ({
+  name, price, duration_minutes, category, subcategory, sort_order: i + 1, is_active: true, staff_roles: staffRolesFor(name),
+}));
+
+// Who does each service: priced-by-level services go to that level; the rest to anyone
+function staffRolesFor(name) {
+  if (/– Creative Director$/.test(name)) return ['Creative Director'];
+  if (/– Senior Stylist$/.test(name)) return ['Senior Stylist'];
+  if (/– Stylist$/.test(name)) return ['Stylist'];
+  if (name === 'Cleanse and Finish') return ['Stylist', 'Senior Stylist'];
+  return null;
+}
 
 // What each level usually does, with rough weights
 const BY_ROLE = {
@@ -310,7 +321,7 @@ async function resetMenu(business) {
   console.log(`📋 Menu reset: ${SERVICES.length} services`);
 }
 
-// Fill in category, sub-category and order on services that match Framar's menu by
+// Fill in category, sub-category, order and who does it on services that match Framar's menu by
 // name, without touching prices, lengths or anything the shop added itself
 async function applyCategories(business) {
   const current = await must(supabase.from('services').select('id, name').eq('business_id', business.id), 'load services');
@@ -318,7 +329,7 @@ async function applyCategories(business) {
   for (const row of current) {
     const def = SERVICES.find(s => s.name === row.name);
     if (!def) continue;
-    await must(supabase.from('services').update({ category: def.category, subcategory: def.subcategory, sort_order: def.sort_order }).eq('id', row.id), 'categorize');
+    await must(supabase.from('services').update({ category: def.category, subcategory: def.subcategory, sort_order: def.sort_order, staff_roles: def.staff_roles }).eq('id', row.id), 'categorize');
     n++;
   }
   console.log(`🗂️  Categories set on ${n} of ${current.length} services`);

@@ -87,6 +87,12 @@ Sam's Barbershop, Toronto
 - bookings — all appointments, 16+ columns: is_new_customer, preferred_barber, service_count, callback_number, service_ids (array)
 - services — service menu per business (name, price, duration_minutes, description, category, subcategory, sort_order; scripts/migrations/add-service-categories.sql)
 
+## Who does each service
+- services.staff_roles / staff_members (text[], scripts/migrations/add-service-staff.sql). Both empty = everyone. A member qualifies if their role is in staff_roles OR their name is in staff_members; several services ("A + B") need someone who does all. A setting that matches nobody is ignored
+- availabilityService.eligibleMembers() → computeDay({ eligible }): "anyone" needs a free qualified member; a requested member who doesn't qualify → reason member_not_eligible. checkSlot also returns othersFree (who else is free at that time) and team (who does the service)
+- checkAvailability replies name only qualified, free people ("Free at 10 AM for this service instead: Aiden Clarke (Stylist)"); the prompt says never read out the whole team
+- Settings → Services: "Who does this" chips (Everyone / roles / people). Booking page: GET availability takes service ("A + B") and returns freeMembers per slot; the team dropdown lists only those
+
 ## Service categories
 - server/serviceMenu.js: sortServices() (sort_order, then name; NULL last), buildMenu() groups category → sub-category → services (uncategorized last as "Other services"; a sub-category with one service shows as that service), optionLabel() strips the sub-category from the name ("Women's Cut & Finish – Senior Stylist" → "Senior Stylist"; name equal to sub-category → "Standard")
 - Display only: the voice AI, bookings and availability always use the full service name. The AI prompt is unchanged (names only)
