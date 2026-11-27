@@ -11,7 +11,7 @@ Sam's Barbershop, Toronto
 - Phone: +16475845925
 
 ## Tech Stack
-- Backend: Node.js + Express 5
+- Backend: Node.js 22 (pinned in .node-version, which Render uses; puppeteer 25 needs >=22.12) + Express 5
 - Database: Supabase (Postgres)
 - Voice AI: Vapi (Custom Tools for structured data extraction)
 - SMS: Twilio
