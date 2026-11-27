@@ -259,7 +259,6 @@ const depositStripe = require('stripe')(
     ? process.env.STRIPE_TEST_SECRET_KEY
     : process.env.STRIPE_SECRET_KEY
 );
-const BASE_URL_DEPOSIT = process.env.BASE_URL || 'https://bookingagent-gmo2.onrender.com';
 
 app.get('/deposit/success', (req, res) => {
   res.status(200).send(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Deposit Confirmed</title><style>body{font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#f9fafb}div{text-align:center;max-width:400px;padding:2rem}</style></head><body><div><h2>✅ You're all set!</h2><p>Your spot is secured! We look forward to seeing you.</p></div></body></html>`);
@@ -298,8 +297,8 @@ app.get('/deposit/:token', async (req, res) => {
       mode: 'setup',
       customer: customerId,
       metadata: { booking_id: booking.id },
-      success_url: `${BASE_URL_DEPOSIT}/deposit/success`,
-      cancel_url: `${BASE_URL_DEPOSIT}/deposit/cancel`,
+      success_url: require('./appUrl').customerUrl('/deposit/success'),
+      cancel_url: require('./appUrl').customerUrl('/deposit/cancel'),
     });
 
     res.redirect(checkoutSession.url);

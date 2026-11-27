@@ -3,6 +3,7 @@ const { createClient } = require('@supabase/supabase-js');
 const authMiddleware = require('./authMiddleware');
 const { cancelSubscription, changeSubscriptionPlan, PLANS } = require('./billingService');
 const depositService = require('./depositService');
+const { customerUrl, bookingPagePrefix, RESERVED } = require('./appUrl');
 const QRCode = require('qrcode');
 const queueService = require('./queueService');
 const { rebuildAndPatchVapiPrompt } = require('./vapiService');
@@ -18,7 +19,6 @@ const { sendCustomerSMS, sendCancellationSMS } = require('./notificationService'
 const { maybeScheduleReminder } = require('./reminderService');
 const { phoneKey, phoneVariants, toE164, ensureClient, sameName, bookingsByClient, statsByClient } = require('./clientService');
 
-const BASE_URL = process.env.RENDER_EXTERNAL_URL || 'https://bookingagent-gmo2.onrender.com';
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -53,7 +53,7 @@ router.get('/api/business', async (req, res) => {
     if (error) throw error;
     // Normalise team_members: merge from barbers if team_members is empty, add role field if missing
     const teamMembers = normalizeTeamMembers(business.team_members || business.barbers);
-    res.json({ business: { ...business, team_members: teamMembers, barbers: teamMembers, account_locked: isLockedAccount(business.email) } });
+    res.json({ business: { ...business, team_members: teamMembers, barbers: teamMembers, account_locked: isLockedAccount(business.email), booking_link_prefix: bookingPagePrefix() } });
   } catch (err) {
     console.error('GET /api/business error:', err.message);
     res.status(500).json({ error: err.message });
@@ -894,6 +894,7 @@ router.put('/api/business/slug', async (req, res) => {
   if (!/^[a-z0-9-]+$/.test(slug)) {
     return res.status(400).json({ error: 'Invalid slug format. Use lowercase letters, numbers, and hyphens only.' });
   }
+  if (RESERVED.has(slug)) return res.status(400).json({ error: 'That link name is reserved. Please choose another.' });
   try {
     const { data: existing } = await supabase
       .from('businesses')
@@ -1144,7 +1145,7 @@ router.post('/api/bookings/:id/waive-deposit', async (req, res) => {
 // GET /api/queue/qr — generate QR code image pointing to the public walk-in form
 router.get('/api/queue/qr', async (req, res) => {
   try {
-    const url = `${BASE_URL}/q/${req.business.id}`;
+    const url = customerUrl(`/q/${req.business.id}`);
     const qrBuffer = await QRCode.toBuffer(url, { width: 300, margin: 2 });
     res.set('Content-Type', 'image/png');
     res.send(qrBuffer);

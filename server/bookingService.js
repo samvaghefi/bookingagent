@@ -2,8 +2,8 @@ const { ensureClient } = require('./clientService');
 const { splitServiceNames } = require('./serviceMenu');
 const { createClient } = require('@supabase/supabase-js');
 const depositService = require('./depositService');
+const { customerUrl } = require('./appUrl');
 const notificationService = require('./notificationService');
-const BASE_URL = process.env.BASE_URL || 'https://bookingagent-gmo2.onrender.com';
 
 // Convert "7 PM" to "19:00:00" format
 function convertTo24HourTime(timeStr) {
@@ -286,7 +286,7 @@ async function saveBooking(business, bookingData, vapiCallId, depositStatus = 'n
       await upsertClient(business, bookingData);
       if (business.deposit_enabled) {
         const token = depositService.createDepositToken(retry.data);
-        const depositUrl = `${BASE_URL}/deposit/${token}`;
+        const depositUrl = customerUrl(`/deposit/${token}`);
         await notificationService.sendDepositSMS(
           bookingData.customerPhone,
           bookingData.name,
@@ -307,7 +307,7 @@ async function saveBooking(business, bookingData, vapiCallId, depositStatus = 'n
   await upsertClient(business, bookingData);
   if (business.deposit_enabled) {
     const token = depositService.createDepositToken(data);
-    const depositUrl = `${BASE_URL}/deposit/${token}`;
+    const depositUrl = customerUrl(`/deposit/${token}`);
     await notificationService.sendDepositSMS(
       bookingData.customerPhone,
       bookingData.name,

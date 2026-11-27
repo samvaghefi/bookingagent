@@ -148,6 +148,13 @@ SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_
 - APP_URL unset → Render address (/dashboard/, /auth/dashboard/login). APP_URL=https://dashboard.bimblyai.com → dashboard at "/", sign-in at "/login", "/logout"; GET pages on the Render host 301 to the new domain. API, webhooks (Vapi, Stripe) and Google OAuth callbacks (RENDER_EXTERNAL_URL) keep working on both hosts
 - Setup: Render custom domain dashboard.bimblyai.com + GoDaddy CNAME dashboard → bookingagent-gmo2.onrender.com, then set APP_URL in Render. Sign-in sessions are per address, so users sign in once after the switch
 
+## Customer address (BOOKING_URL)
+- server/appUrl.js: customerUrl(path), bookingPageUrl(slug), bookingPagePrefix(), RESERVED. Use these for every customer-facing link (booking page, deposit links + Stripe success/cancel, walk-in QR /q/<id>); never hardcode the Render address
+- BOOKING_URL unset → Render address (/book/<slug>). BOOKING_URL=https://book.bimblyai.com → booking page at book.bimblyai.com/<slug> ("/" → bimblyai.com); GET /book/<slug>, /deposit/*, /q/* on the Render host or the dashboard domain 301 there. API calls and form POSTs are never redirected
+- Slugs in RESERVED (api, book, deposit, q, …) can't be saved (PUT /api/business/slug → 400) and fall back to /book/<slug>
+- GET /api/business returns booking_link_prefix; Settings → Booking page shows the link from it
+- Setup: Render custom domain book.bimblyai.com + GoDaddy CNAME book → bookingagent-gmo2.onrender.com, then set BOOKING_URL in Render
+
 ## Dashboard SPA
 - Served at GET /dashboard → dashboard/index.html
 - Static assets at /dashboard/style.css and /dashboard/app.jsx; API_BASE is window.location.origin (same server)

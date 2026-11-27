@@ -2641,8 +2641,10 @@ function BookingPageSettings({ business, onSaved, go }) {
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef(null);
   const plan = business.plan || 'solo';
-  const url = business.booking_slug ? `${window.location.origin}/book/${business.booking_slug}` : '';
-  const prefix = `${window.location.host}/book/`;
+  // Server tells us the customer-facing address (book.bimblyai.com/ once BOOKING_URL is set)
+  const linkPrefix = business.booking_link_prefix || `${window.location.origin}/book/`;
+  const url = business.booking_slug ? `${linkPrefix}${business.booking_slug}` : '';
+  const prefix = linkPrefix.replace(/^https?:\/\//, '');
 
   const saveSlug = async () => {
     const value = slug.trim().toLowerCase();
