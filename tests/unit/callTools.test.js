@@ -211,3 +211,59 @@ describe('lookupService replies', () => {
     expect(lookupServiceReply([{ name: 'Consultation' }], 'consultation')).toContain('no price or length is set');
   });
 });
+
+// Real call, Nov 27 2026: after checkAvailability said 10 AM Monday was free with Aiden,
+// the model called bookAppointment with {} fourteen times and the caller was never booked.
+describe('recovering from empty bookAppointment calls', () => {
+  const { fillFromCall, incompleteBookingMessage } = require('../../server/callTools');
+  const SLOT = { date: '2026-11-30', time: '10:00', service: "Women's Cut & Finish – Stylist", preferredBarber: 'Aiden Clarke' };
+
+  test('empty call: date, time, service, team member and phone come from the call', () => {
+    const data = {};
+    fillFromCall(data, SLOT, '+16472937171');
+    expect(data).toEqual({ date: '2026-11-30', time: '10:00', service: SLOT.service, preferredBarber: 'Aiden Clarke', customerPhone: '+16472937171' });
+  });
+
+  test('explicit arguments win; a different time keeps the confirmed team member out', () => {
+    const data = { date: '2026-11-30', time: '14:00', service: 'Balayage', customerPhone: '+14165550100' };
+    fillFromCall(data, SLOT, '+16472937171');
+    expect(data).toEqual({ date: '2026-11-30', time: '14:00', service: 'Balayage', customerPhone: '+14165550100' });
+  });
+
+  test('only the name missing: the reply spells out the arguments to send', () => {
+    const data = {};
+    const known = fillFromCall(data, SLOT, '+16472937171');
+    const msg = incompleteBookingMessage(data, known);
+    expect(msg).toMatch(/^NOT BOOKED/);
+    expect(msg).toContain('customerName');
+    expect(msg).not.toContain('appointmentDate, YYYY');
+    expect(msg).toContain('"appointmentDate":"2026-11-30"');
+    expect(msg).toContain('"appointmentTime":"10:00"');
+    expect(msg).toContain('"preferredBarber":"Aiden Clarke"');
+    expect(msg).toContain("<the caller's name>");
+    expect(msg).toContain("Don't mention a technical problem");
+  });
+
+  test('nothing known: the plain reply', () => {
+    expect(incompleteBookingMessage({}, null)).toContain('call bookAppointment again right away with ALL fields');
+  });
+});
+
+describe('checkAvailability tells the server which time was free', () => {
+  test('onAvailable gets the slot only when the time is open', async () => {
+    const { handleCheckAvailability } = load({ bookings: [booking(MONDAY, '10:00', 'Sam'), booking(MONDAY, '10:00', 'Jordan')] });
+    const seen = [];
+    await handleCheckAvailability(BUSINESS, { date: MONDAY, time: '11:00', service: "Men's Haircut", preferredBarber: 'jordan' }, { onAvailable: s => seen.push(s) });
+    await handleCheckAvailability(BUSINESS, { date: MONDAY, time: '10:00' }, { onAvailable: s => seen.push(s) });
+    expect(seen).toEqual([{ date: MONDAY, time: '11:00', service: "Men's Haircut", preferredBarber: 'Jordan' }]);
+  });
+
+  test('two services in one visit are checked as one longer appointment', async () => {
+    const { handleCheckAvailability } = load();
+    const reply = await handleCheckAvailability(BUSINESS, { date: MONDAY, time: '10:30', service: "Men's Haircut + Skin Fade" });
+    expect(reply).toContain('Yes, 10:30 AM');
+    expect(reply).toContain('one hour and thirty minutes');
+    const tooLate = await handleCheckAvailability(BUSINESS, { date: MONDAY, time: '11:00', service: "Men's Haircut + Skin Fade" });
+    expect(tooLate).toContain('NOT available'); // Monday closes at 12
+  });
+});

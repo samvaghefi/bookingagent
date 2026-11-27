@@ -52,7 +52,7 @@ const REASONS = {
  * checkAvailability tool. args: { date, time?, service?, preferredBarber? }
  * Returns the sentence the AI should use.
  */
-async function handleCheckAvailability(business, args = {}) {
+async function handleCheckAvailability(business, args = {}, { onAvailable } = {}) {
   const tz = business.timezone || DEFAULT_TZ;
   const head = todayLine(tz);
   const date = parseDate(args.date, tz);
@@ -75,6 +75,7 @@ async function handleCheckAvailability(business, args = {}) {
     if (at == null) return `${head} I couldn't read the time "${args.time}". Use 24-hour HH:MM, like 14:30.`;
     const r = await availability.checkSlot(business, { date, time: args.time, service: args.service, teamMember });
     if (r.available) {
+      if (onAvailable) onAvailable({ date, time: args.time, service: args.service, preferredBarber: teamMember || (r.freeMembers && r.freeMembers.length === 1 ? r.freeMembers[0] : null) });
       return `${head} Yes, ${spokenTime(at)} on ${when} is available${withWho(teamMember, r.freeMembers)} (${spokenDuration(r.duration)}).${memberNote} You can book it.`;
     }
     const why = REASONS[r.reason] || 'it is not available';
@@ -133,15 +134,56 @@ const REQUIRED_BOOKING_FIELDS = [
   ['time', 'the time (appointmentTime, HH:MM)'],
 ];
 
-// Returns null when complete, else the reply telling the model what's missing
-function incompleteBookingMessage(bookingData) {
+// Returns null when complete, else the reply telling the model what's missing.
+// When we know some of the details (from the call so far), the reply includes the
+// exact arguments to send, so the model copies them instead of repeating an empty call.
+function incompleteBookingMessage(bookingData, known = null) {
   const missing = REQUIRED_BOOKING_FIELDS
     .filter(([key]) => !bookingData[key] || !String(bookingData[key]).trim())
     .map(([, label]) => label);
   if (!missing.length) return null;
-  return `NOT BOOKED. The booking was not saved because these were missing: ${missing.join(', ')}. ` +
-    'If you already have them from the conversation, call bookAppointment again right away with ALL fields filled in. ' +
-    "Otherwise ask the caller. Don't tell the caller they're booked until bookAppointment replies \"Booking confirmed\".";
+  let reply = `NOT BOOKED. The booking was not saved because these were missing: ${missing.join(', ')}. `;
+  if (known && Object.keys(known).length) {
+    const template = {
+      customerName: bookingData.name || "<the caller's name>",
+      customerPhone: bookingData.customerPhone || known.customerPhone || '<their phone number>',
+      callbackNumber: bookingData.customerPhone || known.customerPhone || '<their phone number>',
+      service: bookingData.service || known.service || '<the exact service name>',
+      appointmentDate: bookingData.date || known.date || '<YYYY-MM-DD>',
+      appointmentTime: bookingData.time || known.time || '<HH:MM>',
+      preferredBarber: bookingData.preferredBarber || known.preferredBarber || '',
+      specialRequests: bookingData.specialRequests || 'none',
+    };
+    reply += `Call bookAppointment again now with these arguments, replacing anything in <angle brackets> with what the caller told you: ${JSON.stringify(template)}. `;
+  } else {
+    reply += 'If you already have them from the conversation, call bookAppointment again right away with ALL fields filled in. Otherwise ask the caller. ';
+  }
+  return reply + "Don't tell the caller they're booked until bookAppointment replies \"Booking confirmed\". Don't mention a technical problem to the caller.";
+}
+
+/**
+ * Fill missing booking fields from the call so far (mutates bookingData):
+ * the caller's own number, and the date/time/service/team member that
+ * checkAvailability last said were free. Explicit arguments always win.
+ * Returns what is known, for the retry reply.
+ */
+function fillFromCall(bookingData, slot, callerNumber) {
+  const known = {};
+  if (callerNumber) {
+    known.customerPhone = callerNumber;
+    if (!bookingData.customerPhone) bookingData.customerPhone = callerNumber;
+  }
+  if (slot) {
+    Object.assign(known, { date: slot.date, time: slot.time, service: slot.service, preferredBarber: slot.preferredBarber });
+    const sameSlot = (!bookingData.date || bookingData.date === slot.date) && (!bookingData.time || String(bookingData.time).slice(0, 5) === String(slot.time).slice(0, 5));
+    if (sameSlot) {
+      if (!bookingData.date) bookingData.date = slot.date;
+      if (!bookingData.time) bookingData.time = slot.time;
+      if (!bookingData.preferredBarber && slot.preferredBarber) bookingData.preferredBarber = slot.preferredBarber;
+    }
+    if (!bookingData.service && slot.service) bookingData.service = slot.service;
+  }
+  return Object.keys(known).length ? known : null;
 }
 
 // ── lookupService ─────────────────────────────────────────────────────────────
@@ -216,4 +258,4 @@ async function handleLookupService(business, args = {}) {
   return lookupServiceReply(services, args.service || args.name || args.query);
 }
 
-module.exports = { handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, lookupServiceReply };
+module.exports = { handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, lookupServiceReply, fillFromCall };

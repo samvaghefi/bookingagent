@@ -20,7 +20,8 @@ const { extractFromToolCall, extractBookingInfo, findBusiness, saveBooking } = r
 const { sendCustomerSMS, sendOwnerEmail, sendWelcomeEmail, sendInternalSignupNotification, sendPaymentFailedEmail } = require('./notificationService');
 const { sendDueReminders, maybeScheduleReminder } = require('./reminderService');
 const { getAuthUrl, getTokensFromCode, createCalendarEvent, getPrimaryCalendarEmail } = require('./calendarService');
-const { handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService } = require('./callTools');
+const { handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, fillFromCall } = require('./callTools');
+const { rememberAvailable, confirmedSlot, countFailedBooking } = require('./callMemory');
 const stripe = require('stripe')(
   process.env.TEST_MODE === 'true'
     ? process.env.STRIPE_TEST_SECRET_KEY
@@ -392,7 +393,7 @@ app.post('/webhook/booking', async (req, res) => {
         const args = parseArgs(tc);
         let result;
         try {
-          result = await handleCheckAvailability(business, args);
+          result = await handleCheckAvailability(business, args, { onAvailable: slot => rememberAvailable(callId, slot) });
         } catch (err) {
           console.error('❌ checkAvailability failed:', err.message);
           result = "I couldn't check the schedule just now. Tell the caller you'll book their preferred time and the shop will text to confirm, then call bookAppointment.";
@@ -424,12 +425,27 @@ app.post('/webhook/booking', async (req, res) => {
       const bookingData = extractFromToolCall(toolCallArgs);
       console.log('Extracted booking data:', bookingData);
 
-      // Never save an incomplete booking (the model sometimes calls with no arguments)
-      const incomplete = incompleteBookingMessage(bookingData);
+      // The model sometimes calls bookAppointment with no (or some) arguments and then
+      // repeats the empty call. Fill gaps from what this call already confirmed.
+      const known = fillFromCall(bookingData, confirmedSlot(callId), phoneNumber);
+
+      // Never save an incomplete booking
+      let incomplete = incompleteBookingMessage(bookingData, known);
       if (incomplete) {
-        console.log('🚫 bookAppointment called with missing fields, not saved:', JSON.stringify(toolCallArgs));
-        results.push({ toolCallId: toolCall.id, result: incomplete });
-        return res.status(200).json({ results });
+        const attempts = countFailedBooking(callId);
+        const onlyNameMissing = !bookingData.name && !incompleteBookingMessage({ ...bookingData, name: 'x' });
+        if (onlyNameMissing && attempts >= 3) {
+          // Last resort: everything but the name is known and the model is stuck. Book it
+          // so the caller isn't lost; the shop has their number.
+          bookingData.name = 'Phone caller (name not given)';
+          bookingData.specialRequests = [bookingData.specialRequests !== 'none' && bookingData.specialRequests, 'Name not captured on the call'].filter(Boolean).join(' · ');
+          console.log('⚠️  bookAppointment kept arriving without a name; booking with a placeholder name');
+          incomplete = null;
+        } else {
+          console.log(`🚫 bookAppointment called with missing fields (attempt ${attempts}), not saved:`, JSON.stringify(toolCallArgs));
+          results.push({ toolCallId: toolCall.id, result: incomplete });
+          return res.status(200).json({ results });
+        }
       }
 
       // Same booking already saved on this call (the model repeated the tool call)

@@ -83,4 +83,14 @@ function buildMenu(services) {
   return { categorized, categories };
 }
 
-module.exports = { buildMenu, sortServices, optionLabel, cleanLabel, OTHER };
+// "Women's Cut & Finish – Stylist + Permanent Colour – Regrowth" → both names.
+// Several services in one visit are joined with " + " (booking page and voice AI).
+function splitServiceNames(service) {
+  const list = Array.isArray(service) ? service : [service];
+  return list
+    .flatMap(s => String(s == null ? '' : s).split(/\s+\+\s+/))
+    .map(s => s.trim())
+    .filter(Boolean);
+}
+
+module.exports = { buildMenu, sortServices, optionLabel, cleanLabel, splitServiceNames, OTHER };

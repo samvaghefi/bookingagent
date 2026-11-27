@@ -1,4 +1,5 @@
 const { ensureClient } = require('./clientService');
+const { splitServiceNames } = require('./serviceMenu');
 const { createClient } = require('@supabase/supabase-js');
 const depositService = require('./depositService');
 const notificationService = require('./notificationService');
@@ -247,7 +248,7 @@ async function saveBooking(business, bookingData, vapiCallId, depositStatus = 'n
     business_id: business.id,
     customer_name: bookingData.name,
     customer_phone: bookingData.customerPhone,
-    service_ids: [bookingData.service],
+    service_ids: splitServiceNames(bookingData.service),
     appointment_date: convertToISODate(bookingData.date),
     appointment_time: convertTo24HourTime(bookingData.time),
     special_requests: bookingData.specialRequests,

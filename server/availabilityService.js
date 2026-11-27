@@ -17,6 +17,7 @@
  */
 
 const { createClient } = require('@supabase/supabase-js');
+const { splitServiceNames } = require('./serviceMenu');
 const { DateTime } = require('luxon');
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
@@ -100,14 +101,18 @@ function findMember(members, name) {
 }
 
 // Service length from the shop's menu (exact name first, then partial match)
+// Several services ("A + B", or an array) add up.
 function serviceDuration(services, serviceName) {
-  if (!serviceName) return DEFAULT_DURATION;
-  const n = norm(Array.isArray(serviceName) ? serviceName[0] : serviceName);
+  const names = splitServiceNames(serviceName);
+  if (!names.length) return DEFAULT_DURATION;
   const list = services || [];
-  const hit = list.find(s => norm(s.name) === n)
-    || list.find(s => n && (norm(s.name).includes(n) || n.includes(norm(s.name))));
-  const d = hit && parseInt(hit.duration_minutes, 10);
-  return d > 0 ? d : DEFAULT_DURATION;
+  return names.reduce((total, name) => {
+    const n = norm(name);
+    const hit = list.find(s => norm(s.name) === n)
+      || list.find(s => n && (norm(s.name).includes(n) || n.includes(norm(s.name))));
+    const d = hit && parseInt(hit.duration_minutes, 10);
+    return total + (d > 0 ? d : DEFAULT_DURATION);
+  }, 0);
 }
 
 function overlaps(aStart, aEnd, bStart, bEnd) {

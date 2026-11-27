@@ -15,7 +15,7 @@
 require('dotenv').config({ quiet: true });
 const axios = require('axios');
 const { createClient } = require('@supabase/supabase-js');
-const { buildSystemPrompt, rebuildAndPatchVapiPrompt } = require('../server/vapiService');
+const { buildSystemPrompt, rebuildAndPatchVapiPrompt, syncToolDefinitions } = require('../server/vapiService');
 
 const args = process.argv.slice(2);
 const dryRun = args.includes('--dry-run');
@@ -28,6 +28,8 @@ const onlyId = args.includes('--business') ? args[args.indexOf('--business') + 1
   const { data: businesses, error } = await q;
   if (error) throw error;
   if (!businesses.length) { console.log('No matching shops with an assistant.'); return; }
+
+  if (!dryRun) await syncToolDefinitions();
 
   for (const biz of businesses) {
     const { data: services } = await supabase.from('services').select('*').eq('business_id', biz.id);

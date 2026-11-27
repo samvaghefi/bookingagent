@@ -1,5 +1,5 @@
 const express  = require('express');
-const { buildMenu, sortServices } = require('./serviceMenu');
+const { buildMenu, sortServices, splitServiceNames } = require('./serviceMenu');
 const path     = require('path');
 const fs       = require('fs');
 const { createClient } = require('@supabase/supabase-js');
@@ -194,7 +194,7 @@ router.post('/api/book/:businessId', async (req, res) => {
       customer_name:    customerName,
       customer_phone:   customerPhone,
       customer_email:   customerEmail || null,
-      service_ids:      [service],
+      service_ids:      splitServiceNames(service),
       appointment_date: appointmentDate,
       appointment_time: appointmentTime + ':00',  // HH:MM → HH:MM:SS
       special_requests: specialRequests || null,
