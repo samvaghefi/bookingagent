@@ -1042,9 +1042,10 @@ router.post('/api/bookings/:id/cancel', async (req, res) => {
   }
 });
 
-// POST /api/bookings/:id/status { status } — after the appointment the shop marks it
-// 'completed' or 'no-show' ('confirmed' undoes either). No-shows don't count toward
-// estimated revenue. Charging a deposit is separate (/no-show below).
+// POST /api/bookings/:id/status { status } — the shop sets how a booking went:
+// 'completed' or 'no-show', or 'confirmed' to undo either. 'confirmed' on a
+// cancelled booking restores it, if the time is still free (or already past).
+// No-shows don't count toward estimated revenue. Charging a deposit is separate (/no-show).
 const OUTCOMES = ['completed', 'no-show', 'confirmed'];
 router.post('/api/bookings/:id/status', async (req, res) => {
   const status = String((req.body && req.body.status) || '').toLowerCase();
@@ -1052,16 +1053,49 @@ router.post('/api/bookings/:id/status', async (req, res) => {
   try {
     const { data: booking, error } = await supabase
       .from('bookings')
-      .select('id, status')
+      .select('*')
       .eq('id', req.params.id)
       .eq('business_id', req.business.id)
       .single();
     if (error || !booking) return res.status(404).json({ error: 'Booking not found.' });
-    if (['cancelled', 'canceled'].includes(String(booking.status || '').toLowerCase())) {
-      return res.status(409).json({ error: 'This booking was cancelled.' });
+
+    const wasCancelled = ['cancelled', 'canceled'].includes(String(booking.status || '').toLowerCase());
+    if (wasCancelled && status !== 'confirmed') {
+      return res.status(409).json({ error: 'This booking was cancelled. Restore it first.' });
     }
-    const { data: updated, error: upErr } = await supabase.from('bookings').update({ status }).eq('id', booking.id).select().single();
+
+    if (wasCancelled) {
+      // Restoring: only if nobody has taken the time since (past appointments: just restore)
+      const tz = req.business.timezone || 'America/Toronto';
+      const start = DateTime.fromISO(`${booking.appointment_date}T${String(booking.appointment_time || '00:00').slice(0, 5)}`, { zone: tz });
+      if (start.isValid && start > DateTime.now().setZone(tz)) {
+        try {
+          const slot = await availability.checkSlot(req.business, {
+            date: booking.appointment_date,
+            time: String(booking.appointment_time).slice(0, 5),
+            service: booking.service_ids,
+            durationMinutes: parseInt(booking.duration_minutes, 10) || undefined,
+            teamMember: booking.preferred_barber || undefined,
+          });
+          if (!slot.available) {
+            return res.status(409).json({ error: `That time has been booked since${booking.preferred_barber ? ` with ${booking.preferred_barber}` : ''}, so this booking can't be restored. Add a new booking instead.` });
+          }
+        } catch (checkErr) {
+          console.warn('⚠️  Restore availability check failed, restoring anyway:', checkErr.message);
+        }
+      }
+    }
+
+    const updates = wasCancelled ? { status, cancelled_at: null } : { status };
+    const { data: updated, error: upErr } = await supabase.from('bookings').update(updates).eq('id', booking.id).select().single();
     if (upErr) throw upErr;
+
+    if (wasCancelled) {
+      // Put it back on the shop's Google Calendar (its event was removed on cancel)
+      const { data: business } = await supabase.from('businesses').select('*').eq('id', req.business.id).single();
+      if (business && business.google_access_token) Promise.resolve().then(() => createCalendarEvent(business, updated)).catch(() => {});
+      console.log(`↩️  Booking ${booking.id} restored from cancelled`);
+    }
     res.json({ booking: updated });
   } catch (err) {
     console.error('POST /api/bookings/:id/status error:', err.message);

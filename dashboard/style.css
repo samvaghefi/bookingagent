@@ -317,11 +317,48 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* ── The day book (today's appointments) ──────────────────────────────────── */
 .daybook { list-style: none; margin: 0; padding: 0; }
+.filter-bar { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.filter-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.filter-row--sub { padding-top: 12px; border-top: 1px solid var(--rule-soft); }
+.filter-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.filter-end { margin-left: auto; }
+.filter-bar .segment svg { width: 15px; height: 15px; margin-right: 6px; flex: none; }
+.filter-bar .search { max-width: 420px; }
+.menu-btn svg { width: 15px; height: 15px; margin-left: 4px; }
+.menu {
+  position: fixed; z-index: 1000; min-width: 220px; padding: 6px; background: var(--sheet);
+  border: 1px solid var(--rule); border-radius: var(--r-md); box-shadow: 0 12px 32px rgba(20, 27, 51, 0.16);
+}
+.menu-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 8px 12px; border: 0; border-radius: var(--r-sm);
+  background: none; color: var(--graphite); font: inherit; font-size: 14.5px; text-align: left; cursor: pointer;
+}
+.menu-item svg { width: 16px; height: 16px; flex: none; color: var(--graphite-2); }
+.menu-item:hover, .menu-item:focus-visible { background: var(--tint); outline: none; }
+.menu-item:focus-visible { box-shadow: inset 0 0 0 2px var(--ink); }
+.menu-item--danger, .menu-item--danger svg { color: var(--stamp); }
+.menu-divider { height: 1px; margin: 6px 4px; background: var(--rule-soft); }
+.data-table .col-actions { width: 1%; }
 .booking-actions { display: inline-flex; gap: 4px; justify-content: flex-end; flex-wrap: nowrap; }
 .team-list .daybook-aside { padding-right: 12px; }
-.team-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.team-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px; align-items: start; }
+.team-list .daybook-row { grid-template-columns: 100px minmax(0, 1fr) auto; }
+.team-row-meta { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 2px; }
+.team-row-meta .daybook-meta { min-width: 0; }
+.data-table .col-service { min-width: 200px; max-width: 280px; }
+.booking-cards { display: none; list-style: none; margin: 0; padding: 0; }
+.booking-card { padding: 14px 16px; border-bottom: 1px solid var(--rule-soft); display: flex; flex-direction: column; gap: 4px; }
+.booking-card:last-child { border-bottom: 0; }
+.booking-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.booking-card-when { font-weight: 700; color: var(--graphite); font-variant-numeric: tabular-nums; }
+.booking-card-name { font-size: 16px; text-align: left; }
+.booking-card-meta { font-size: 14px; color: var(--graphite-2); }
+.booking-card-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.booking-card-actions { margin-left: auto; }
+li.booking-card.is-cancelled > :not(.booking-card-foot) { opacity: 0.55; }
+.filter-bar .segment { display: inline-flex; align-items: center; }
 .team-list .daybook-row { min-height: 54px; }
-.is-cancelled { opacity: 0.55; }
+tr.is-cancelled > td:not(.col-actions), li.is-cancelled > :not(.daybook-aside), li.is-cancelled .daybook-aside .badge { opacity: 0.55; }
 .is-cancelled .cell-name, .is-cancelled .daybook-name, .is-cancelled .recent-name { text-decoration: line-through; }
 .select--sm { height: var(--control-h-sm); width: auto; min-width: 200px; }
 .date-nav { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
@@ -643,4 +680,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* Team view on phones: keep the booking buttons, on their own line */
 @media (max-width: 768px) {
   .team-list .daybook-aside { display: flex; grid-column: 1 / -1; padding: 0 16px 10px; flex-wrap: wrap; }
+}
+
+@media (max-width: 768px) {
+  .filter-end { margin-left: 0; }
+  .filter-bar .search { max-width: none; flex-basis: 100%; }
+}
+
+/* Phones: bookings as cards instead of a wide table */
+@media (max-width: 768px) {
+  .table-wrap--bookings .data-table { display: none; }
+  .booking-cards { display: block; }
+  .team-board { grid-template-columns: 1fr; }
+  .team-list .daybook-row { grid-template-columns: 92px minmax(0, 1fr); }
+  .team-list .daybook-aside { grid-column: 2; padding: 0 16px 10px; }
 }

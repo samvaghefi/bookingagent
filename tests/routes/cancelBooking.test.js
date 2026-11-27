@@ -9,6 +9,7 @@ let rows;       // bookings in the fake database
 let updates;    // [{ table, values, filters }]
 let calendar;
 let sms;
+let slot = { available: true };
 
 function buildApp() {
   jest.resetModules();
@@ -38,6 +39,7 @@ function buildApp() {
   jest.doMock('../../server/calendarService', () => calendar);
   jest.doMock('../../server/notificationService', () => sms);
   jest.doMock('../../server/reminderService', () => ({ maybeScheduleReminder: jest.fn() }));
+  jest.doMock('../../server/availabilityService', () => ({ checkSlot: jest.fn(async () => slot) }));
   jest.doMock('../../server/authMiddleware', () => (req, res, next) => { req.business = { id: 'biz-1', email: 'shop@example.com' }; next(); });
   const app = express();
   app.use(express.json());
@@ -50,7 +52,10 @@ beforeEach(() => {
     { id: 'bk-1', business_id: 'biz-1', status: 'confirmed', customer_name: 'Sam Daniels', customer_phone: '+16472937171', appointment_date: '2030-01-15', appointment_time: '12:00:00', service_ids: ["Men's Cut & Finish – Stylist"], google_calendar_event_id: 'evt-1' },
     { id: 'bk-2', business_id: 'biz-1', status: 'cancelled' },
     { id: 'bk-other', business_id: 'biz-2', status: 'confirmed' },
+    { id: 'bk-past-cancelled', business_id: 'biz-1', status: 'cancelled', cancelled_at: '2026-01-01T00:00:00Z', appointment_date: '2020-01-15', appointment_time: '10:00:00' },
+    { id: 'bk-future-cancelled', business_id: 'biz-1', status: 'cancelled', cancelled_at: '2026-01-01T00:00:00Z', appointment_date: '2099-01-15', appointment_time: '10:00:00', preferred_barber: 'Aiden Clarke', service_ids: ['Cut'] },
   ];
+  slot = { available: true };
 });
 
 test('cancels: status, time stamp, calendar event removed, no text unless asked', async () => {
@@ -105,9 +110,28 @@ describe('POST /api/bookings/:id/status (completed / no-show / undo)', () => {
     expect(updates).toHaveLength(0);
   });
 
-  test('a cancelled booking → 409', async () => {
+  test('a cancelled booking can only be restored, not marked completed', async () => {
     const res = await request(buildApp()).post('/api/bookings/bk-2/status').send({ status: 'completed' });
     expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/Restore it first/);
+  });
+
+  test('restore a past cancelled booking: back to confirmed, cancelled_at cleared', async () => {
+    const res = await request(buildApp()).post('/api/bookings/bk-past-cancelled/status').send({ status: 'confirmed' });
+    expect(res.status).toBe(200);
+    expect(res.body.booking).toMatchObject({ status: 'confirmed', cancelled_at: null });
+  });
+
+  test('restore a future booking only if the time is still free', async () => {
+    slot = { available: false, reason: 'member_busy' };
+    const app = buildApp();
+    const taken = await request(app).post('/api/bookings/bk-future-cancelled/status').send({ status: 'confirmed' });
+    expect(taken.status).toBe(409);
+    expect(taken.body.error).toMatch(/booked since with Aiden Clarke/);
+    slot = { available: true };
+    const free = await request(app).post('/api/bookings/bk-future-cancelled/status').send({ status: 'confirmed' });
+    expect(free.status).toBe(200);
+    expect(free.body.booking.status).toBe('confirmed');
   });
 
   test("another shop's booking → 404", async () => {

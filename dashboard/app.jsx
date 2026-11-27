@@ -162,6 +162,7 @@ function normalizeTeam(list) {
 // ── Icons ─────────────────────────────────────────────────────────────────────
 const ICONS = {
   chevronLeft:  'M15 18l-6-6 6-6',
+  chevronDown:  'M6 9l6 6 6-6',
   chevronRight: 'M9 18l6-6-6-6',
   home:     'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   calendar: 'M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',
@@ -513,44 +514,131 @@ function StatCard({ icon, label, value, sub }) {
 }
 
 // ── Bookings table (shared by Home, Bookings, Client profile) ────────────────
-// What the shop can do with a booking:
-//   today or earlier, still open → Completed · No-show (and Cancel today)
-//   later                        → Cancel
-//   completed / no-show          → Undo (back to booked)
+// ── Shop clock: "has this appointment started?" in the shop's time zone ──────
+let SHOP_TZ = null;
+function shopNow() {
+  try {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+      timeZone: SHOP_TZ || undefined, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(new Date()).map(p => [p.type, p.value]));
+    return { date: `${parts.year}-${parts.month}-${parts.day}`, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
+  } catch {
+    const d = new Date();
+    return { date: localISODate(d), minutes: d.getHours() * 60 + d.getMinutes() };
+  }
+}
+function hasStarted(b) {
+  const now = shopNow();
+  if (!b.appointment_date) return false;
+  if (b.appointment_date !== now.date) return b.appointment_date < now.date;
+  return timeToMinutes(b.appointment_time) <= now.minutes;
+}
+
+// ── Dropdown menu (rendered on top of everything, so tables don't clip it) ───
+function ActionMenu({ label, items, busy, buttonLabel = 'Actions' }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState(null);
+  const btn = useRef(null);
+  const menu = useRef(null);
+  const real = items.filter(it => it !== 'divider');
+
+  const toggle = () => {
+    if (open) { setOpen(false); return; }
+    const r = btn.current.getBoundingClientRect();
+    const height = real.length * 42 + 16;
+    const up = r.bottom + height > window.innerHeight - 8 && r.top > height;
+    setPos({ top: up ? r.top - height - 4 : r.bottom + 4, right: Math.max(8, window.innerWidth - r.right) });
+    setOpen(true);
+  };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const outside = e => { if (!menu.current?.contains(e.target) && !btn.current?.contains(e.target)) setOpen(false); };
+    const key = e => { if (e.key === 'Escape' || e.key === 'Tab') { setOpen(false); if (e.key === 'Escape') btn.current?.focus(); } };
+    const away = e => { if (!menu.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', outside);
+    document.addEventListener('keydown', key);
+    window.addEventListener('scroll', away, true);
+    window.addEventListener('resize', away);
+    const t = setTimeout(() => menu.current?.querySelector('[role="menuitem"]')?.focus({ preventScroll: true }), 0);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('mousedown', outside);
+      document.removeEventListener('keydown', key);
+      window.removeEventListener('scroll', away, true);
+      window.removeEventListener('resize', away);
+    };
+  }, [open]);
+
+  const onMenuKey = e => {
+    const els = [...menu.current.querySelectorAll('[role="menuitem"]')];
+    const i = els.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); els[(i + 1) % els.length].focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); els[(i - 1 + els.length) % els.length].focus(); }
+    if (e.key === 'Home') { e.preventDefault(); els[0].focus(); }
+    if (e.key === 'End') { e.preventDefault(); els[els.length - 1].focus(); }
+  };
+
+  if (!real.length) return null;
+  return (
+    <>
+      <button ref={btn} type="button" className="btn btn--secondary btn--sm menu-btn" aria-haspopup="menu" aria-expanded={open}
+        aria-label={label} disabled={busy} onClick={toggle}>
+        {busy ? 'Saving…' : buttonLabel}<Icon name="chevronDown" />
+      </button>
+      {open && pos && ReactDOM.createPortal(
+        <div ref={menu} className="menu" role="menu" aria-label={label} style={{ top: pos.top, right: pos.right }} onKeyDown={onMenuKey}>
+          {items.map((it, i) => it === 'divider'
+            ? <div key={`d${i}`} className="menu-divider" role="separator" />
+            : (
+              <button key={it.label} type="button" role="menuitem" className={`menu-item ${it.danger ? 'menu-item--danger' : ''}`}
+                onClick={() => { setOpen(false); btn.current?.focus({ preventScroll: true }); it.onSelect(); }}>
+                {it.icon && <Icon name={it.icon} />}<span>{it.label}</span>
+              </button>
+            ))}
+        </div>,
+        document.body
+      )}
+    </>
+  );
+}
+
+// What the shop can do with one booking, by where it stands:
+//   not started yet      → Cancel
+//   started, still open  → Completed · No-show · Cancel
+//   completed / no-show  → switch to the other · Undo (back to booked)
+//   cancelled            → Restore (if the time is still free)
 const isDone = b => ['completed', 'no-show', 'no_show'].includes(String(b.status || '').toLowerCase());
+const isNoShow = b => ['no-show', 'no_show'].includes(String(b.status || '').toLowerCase());
 const isWalkInRow = b => String(b.id || '').startsWith('walkin-') || String(b.status || '').toLowerCase() === 'walk-in';
 
 function BookingActions({ booking, onChange, onCancelClick }) {
   const toast = useToast();
-  const [busy, setBusy] = useState('');
-  if (!booking.appointment_date || isCancelled(booking) || isWalkInRow(booking)) return null;
-  const today = localISODate();
-  const started = booking.appointment_date <= today;
-  const who = booking.customer_name || 'this booking';
+  const [busy, setBusy] = useState(false);
+  if (!booking.appointment_date || isWalkInRow(booking)) return null;
+  const who = booking.customer_name || 'Booking';
+  const DONE_TEXT = { completed: 'marked completed', 'no-show': 'marked as a no-show. Not counted in revenue', confirmed: isCancelled(booking) ? 'restored' : 'back to booked' };
   const mark = async status => {
-    setBusy(status);
+    setBusy(true);
     try {
       const d = await api(`/api/bookings/${booking.id}/status`, { method: 'POST', body: JSON.stringify({ status }) });
       onChange(d.booking);
-      toast(status === 'completed' ? `${who}: completed` : status === 'no-show' ? `${who}: no-show. Not counted in revenue` : `${who}: back to booked`);
+      toast(`${who} ${DONE_TEXT[status]}`);
     } catch (err) { toast(err.message, 'error'); }
-    finally { setBusy(''); }
+    finally { setBusy(false); }
   };
-  if (isDone(booking)) {
-    return (
-      <div className="booking-actions">
-        <button className="btn btn--ghost btn--sm" disabled={!!busy} onClick={() => mark('confirmed')}
-          aria-label={`Undo ${String(booking.status).toLowerCase() === 'completed' ? 'completed' : 'no-show'} for ${who}`}>{busy ? '…' : 'Undo'}</button>
-      </div>
-    );
-  }
-  return (
-    <div className="booking-actions">
-      {started && <button className="btn btn--secondary btn--sm" disabled={!!busy} onClick={() => mark('completed')} aria-label={`Mark ${who} as completed`}><Icon name="check" />{busy === 'completed' ? '…' : 'Completed'}</button>}
-      {started && <button className="btn btn--ghost btn--sm" disabled={!!busy} onClick={() => mark('no-show')} aria-label={`Mark ${who} as a no-show`}>{busy === 'no-show' ? '…' : 'No-show'}</button>}
-      {booking.appointment_date >= today && <button className="btn btn--ghost btn--sm" disabled={!!busy} onClick={() => onCancelClick(booking)} aria-label={`Cancel ${who}`}>Cancel</button>}
-    </div>
-  );
+  const cancel = { label: 'Cancel booking…', icon: 'x', danger: true, onSelect: () => onCancelClick(booking) };
+  const completed = { label: 'Mark as completed', icon: 'check', onSelect: () => mark('completed') };
+  const noShow = { label: 'Mark as no-show', icon: 'alert', onSelect: () => mark('no-show') };
+  const undo = { label: 'Undo: back to booked', icon: 'refresh', onSelect: () => mark('confirmed') };
+
+  let items;
+  if (isCancelled(booking)) items = [{ label: 'Restore booking', icon: 'refresh', onSelect: () => mark('confirmed') }];
+  else if (isDone(booking)) items = [isNoShow(booking) ? { ...completed, label: 'Change to completed' } : { ...noShow, label: 'Change to no-show' }, undo];
+  else if (hasStarted(booking)) items = [completed, noShow, 'divider', cancel];
+  else items = [cancel];
+
+  return <ActionMenu label={`Actions for ${who}, ${fmtDay(booking.appointment_date)} ${fmtTime(booking.appointment_time)}`} items={items} busy={busy} />;
 }
 
 // "Cancel this booking?" with the option to text the customer
@@ -584,26 +672,28 @@ function CancelBookingDialog({ booking, onClose, onCancelled }) {
   );
 }
 
+// Notes worth showing ("none" is what the AI writes when there are none)
+const bookingNote = b => { const n = String(b.special_requests || '').trim(); return n && !/^(none|no|n\/a|-)$/i.test(n) ? n : ''; };
+
 function BookingsTable({ bookings, showCustomer = true, compact = false, onClientClick, onDepositAction, onBookingChange, emptyTitle = 'No bookings yet', emptySub = 'Your AI receptionist is ready to take calls.' }) {
   const [noShow, setNoShow] = useState(null);
   const [busy, setBusy] = useState(false);
   const [toCancel, setToCancel] = useState(null);
 
   if (!bookings.length) return <EmptyState icon="phone" title={emptyTitle} sub={emptySub} />;
-  const showActions = !!onBookingChange && bookings.some(b => !isCancelled(b) && !isWalkInRow(b));
+  const showActions = !!onBookingChange && bookings.some(b => !isWalkInRow(b));
 
   const showDeposits = !compact && bookings.some(b => b.deposit_status && b.deposit_status !== 'none');
 
   return (
-    <div className="table-wrap">
+    <div className="table-wrap table-wrap--bookings">
       <table className="data-table">
         <thead>
           <tr>
-            {showCustomer && <th>Customer</th>}
             <th>Appointment</th>
+            {showCustomer && <th>Customer</th>}
             <th>Service</th>
             <th>Team member</th>
-            {!compact && <th>Notes</th>}
             <th>Status</th>
             <th>Booked by</th>
             {showDeposits && <th className="col-actions">Deposit</th>}
@@ -613,8 +703,12 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
         <tbody>
           {bookings.map(b => (
             <tr key={b.id} className={isCancelled(b) ? 'is-cancelled' : ''}>
+              <td className="nowrap">
+                <div className="cell-name">{fmtDay(b.appointment_date) || '-'}</div>
+                <div className="cell-sub num">{fmtTime(b.appointment_time)}</div>
+              </td>
               {showCustomer && (
-                <td>
+                <td className="nowrap">
                   {onClientClick && b.customer_phone ? (
                     <button className="link-name" onClick={() => onClientClick(b)}>{b.customer_name || 'Unknown caller'}</button>
                   ) : (
@@ -623,13 +717,11 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
                   {b.customer_phone && <div className="cell-sub num">{fmtPhone(b.customer_phone)}</div>}
                 </td>
               )}
-              <td className="nowrap">
-                <div className="cell-name">{fmtDay(b.appointment_date) || '-'}</div>
-                <div className="cell-sub num">{fmtTime(b.appointment_time)}</div>
+              <td className="col-service">
+                <div>{fmtServices(b.service_ids) || <span className="muted">-</span>}</div>
+                {!compact && bookingNote(b) && <div className="cell-sub cell-clip" title={bookingNote(b)}>Note: {bookingNote(b)}</div>}
               </td>
-              <td>{fmtServices(b.service_ids) || <span className="muted">-</span>}</td>
               <td>{b.preferred_barber || <span className="muted">Anyone</span>}</td>
-              {!compact && <td><div className="cell-clip" title={b.special_requests || ''}>{b.special_requests || <span className="muted">-</span>}</div></td>}
               <td><StatusBadge status={b.status} /></td>
               <td><BookedBy booking={b} /></td>
               {showDeposits && (
@@ -654,6 +746,29 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
           ))}
         </tbody>
       </table>
+      {/* Phones: the same bookings as cards (the table is hidden there) */}
+      <ul className="booking-cards">
+        {bookings.map(b => (
+          <li key={b.id} className={`booking-card ${isCancelled(b) ? 'is-cancelled' : ''}`}>
+            <div className="booking-card-top">
+              <span className="booking-card-when">{fmtDay(b.appointment_date)} · {fmtTime(b.appointment_time)}</span>
+              <StatusBadge status={b.status} />
+            </div>
+            {showCustomer && (
+              onClientClick && b.customer_phone
+                ? <button className="link-name booking-card-name" onClick={() => onClientClick(b)}>{b.customer_name || 'Unknown caller'}</button>
+                : <div className="cell-name booking-card-name">{b.customer_name || 'Unknown caller'}</div>
+            )}
+            <div className="booking-card-meta">{[fmtServices(b.service_ids), b.preferred_barber ? `with ${b.preferred_barber}` : 'Anyone'].filter(Boolean).join(' · ')}</div>
+            {bookingNote(b) && <div className="booking-card-meta">Note: {bookingNote(b)}</div>}
+            <div className="booking-card-foot">
+              <BookedBy booking={b} />
+              {showDeposits && <DepositBadge status={b.deposit_status} />}
+              {showActions && <span className="booking-card-actions"><BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} /></span>}
+            </div>
+          </li>
+        ))}
+      </ul>
       {toCancel && <CancelBookingDialog booking={toCancel} onClose={() => setToCancel(null)} onCancelled={onBookingChange} />}
       {noShow && (
         <ConfirmDialog
@@ -1082,39 +1197,43 @@ function BookingsPage({ business, clients, go, initialDate }) {
 
   return (
     <div className="page-content">
-      <div className="toolbar">
-        <div className="segmented" role="tablist" aria-label="Date range">
-          {BOOKING_FILTERS.map(f => (
-            <button key={f.id} role="tab" aria-selected={filter === f.id} className={`segment ${filter === f.id ? 'active' : ''}`} onClick={() => setFilter(f.id)}>
-              {f.label}
-            </button>
-          ))}
-        </div>
-        {filter === 'date' ? (
-          <DateNav value={pickedDate} onChange={pickDate} idPrefix="bookings" label="Show bookings for a date" />
-        ) : (
-          <input type="date" className="input input--date" aria-label="Show bookings for a date" title="Pick a date"
-            value="" onChange={e => e.target.value && pickDate(e.target.value)} />
-        )}
-        <div className="search">
-          <Icon name="search" />
-          <input className="input" type="search" placeholder="Search name, phone or service" aria-label="Search bookings" value={search} onChange={e => setSearch(e.target.value)} />
-        </div>
-        <button className="btn btn--primary" style={{ marginLeft: 'auto' }} onClick={() => setAdding(true)}><Icon name="plus" /> Add booking</button>
-      </div>
-      {team.length > 1 && (
-        <div className="toolbar">
-          <div className="segmented" role="tablist" aria-label="View">
-            <button role="tab" aria-selected={view === 'list'} className={`segment ${view === 'list' ? 'active' : ''}`} onClick={() => chooseView('list')}>List</button>
-            <button role="tab" aria-selected={view === 'team'} className={`segment ${view === 'team' ? 'active' : ''}`} onClick={() => chooseView('team')}>By team member</button>
+      <section className="card filter-bar" aria-label="Filter bookings">
+        <div className="filter-row">
+          <div className="filter-group">
+            <div className="segmented" role="tablist" aria-label="Date range">
+              {BOOKING_FILTERS.map(f => (
+                <button key={f.id} role="tab" aria-selected={filter === f.id} className={`segment ${filter === f.id ? 'active' : ''}`} onClick={() => setFilter(f.id)}>
+                  {f.label}
+                </button>
+              ))}
+              <button role="tab" aria-selected={filter === 'date'} className={`segment ${filter === 'date' ? 'active' : ''}`} onClick={() => pickDate(pickedDate)}>
+                <Icon name="calendar" />Pick a date
+              </button>
+            </div>
+            {filter === 'date' && <DateNav value={pickedDate} onChange={pickDate} idPrefix="bookings" label="Show bookings for a date" />}
           </div>
-          <select className="select select--sm" aria-label="Team member" value={member} onChange={e => setMember(e.target.value)}>
-            <option value="">All team members</option>
-            {team.map(m => <option key={m.name} value={m.name}>{m.role ? `${m.name} · ${m.role}` : m.name}</option>)}
-            <option value="__none">No team member chosen</option>
-          </select>
+          <button className="btn btn--primary filter-end" onClick={() => setAdding(true)}><Icon name="plus" /> Add booking</button>
         </div>
-      )}
+        <div className="filter-row filter-row--sub">
+          <div className="search">
+            <Icon name="search" />
+            <input className="input" type="search" placeholder="Search name, phone or service" aria-label="Search bookings" value={search} onChange={e => setSearch(e.target.value)} />
+          </div>
+          {team.length > 1 && (
+            <>
+              <select className="select select--sm" aria-label="Team member" value={member} onChange={e => setMember(e.target.value)}>
+                <option value="">All team members</option>
+                {team.map(m => <option key={m.name} value={m.name}>{m.role ? `${m.name} · ${m.role}` : m.name}</option>)}
+                <option value="__none">No team member chosen</option>
+              </select>
+              <div className="segmented filter-end" role="tablist" aria-label="View">
+                <button role="tab" aria-selected={view === 'list'} className={`segment ${view === 'list' ? 'active' : ''}`} onClick={() => chooseView('list')}>List</button>
+                <button role="tab" aria-selected={view === 'team'} className={`segment ${view === 'team' ? 'active' : ''}`} onClick={() => chooseView('team')}>By team member</button>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
       {adding && <AddBookingDialog business={business} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); setReloadKey(k => k + 1); }} />}
 
       {error && <Notice type="error">{error}</Notice>}
@@ -1180,10 +1299,9 @@ function BookingsByTeam({ bookings, team, member, onBookingChange, showDates, em
                     </span>
                     <div className="daybook-body">
                       <div className="cell-name recent-name">{b.customer_name || 'Unknown caller'}</div>
-                      <div className="daybook-meta">{fmtServices(b.service_ids) || 'Appointment'}</div>
+                      <div className="team-row-meta"><StatusBadge status={b.status} /><span className="daybook-meta">{fmtServices(b.service_ids) || 'Appointment'}</span></div>
                     </div>
-                    <div className="daybook-aside row" style={{ gap: 6 }}>
-                      <StatusBadge status={b.status} />
+                    <div className="daybook-aside">
                       <BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} />
                     </div>
                   </li>
@@ -3428,6 +3546,7 @@ function App() {
 
   const { page, sub } = route;
   const known = TITLES[page] ? page : 'home';
+  if (business && business.timezone) SHOP_TZ = business.timezone;
 
   return (
     <div className="app-layout">
