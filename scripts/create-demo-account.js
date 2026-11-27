@@ -209,7 +209,9 @@ function makeBookings(businessId, clients, hoursByDay, services) {
         else if (r > 0.95) status = 'cancelled';
 
         const source = weighted([['voice', 55], ['online', 20], ['manual', 25]]);
-        const createdAt = DateTime.min(now, start.minus({ days: 1 + Math.floor(rand() * 10), hours: Math.floor(rand() * 8) }));
+        // Made 1–10 days before the appointment, and always at least a day before this seed,
+        // so real bookings (test calls) show up first under "Recent bookings"
+        const createdAt = DateTime.min(now.minus({ days: 1, hours: Math.floor(rand() * 12) }), start.minus({ days: 1 + Math.floor(rand() * 10), hours: Math.floor(rand() * 8) }));
         const key = client.phone;
         bookings.push({
           business_id: businessId,
