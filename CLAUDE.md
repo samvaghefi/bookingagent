@@ -74,7 +74,7 @@ Sam's Barbershop, Toronto
 ## Demo account (Framar Salon)
 - demo@bimblyai.com (password sign-in), "Framar Salon", Hair Salon, Pro plan, subscription_status 'active', no Stripe. Menu and prices from framarsalon.com (lengths are estimates), 6 made-up stylists, sample bookings/clients/walk-ins with fictional 555-01xx numbers (reminder_sent true so no texts)
 - Sign-in details are locked (server/lockedAccounts.js): no password change in Settings → Account, forgot-password sends nothing, reset links are refused. Email can't be changed from the app for any account. The demo mailbox doesn't receive email
-- scripts/create-demo-account.js: --password '<pw>' (first run / the only way to change the demo password), --reset-data (wipe and re-seed sample data and shop details), --no-phone. Never buys a second number
+- scripts/create-demo-account.js: --password '<pw>' (first run / the only way to change the demo password), --reset-data (new sample bookings around the shop's CURRENT hours/menu, keeps dashboard edits, sets Framar categories), --categorize, --reset-shop (details, hours, team, menu back to Framar's), --no-phone. Never buys a second number
 
 ## Clients (CRM)
 - server/clientService.js: ensureClient(businessId, {name, phone}) adds the customer to `clients` unless one with the same phone digits exists (never overwrites, never throws). Called for phone-call bookings (bookingService.upsertClient), booking page, manual dashboard bookings and walk-ins
@@ -85,7 +85,13 @@ Sam's Barbershop, Toronto
 ## Database Tables
 - businesses — one row per customer business; includes Google OAuth tokens, Stripe IDs, plan, barbers
 - bookings — all appointments, 16+ columns: is_new_customer, preferred_barber, service_count, callback_number, service_ids (array)
-- services — service menu per business (name, price, duration_minutes, description)
+- services — service menu per business (name, price, duration_minutes, description, category, subcategory, sort_order; scripts/migrations/add-service-categories.sql)
+
+## Service categories
+- server/serviceMenu.js: sortServices() (sort_order, then name; NULL last), buildMenu() groups category → sub-category → services (uncategorized last as "Other services"; a sub-category with one service shows as that service), optionLabel() strips the sub-category from the name ("Women's Cut & Finish – Senior Stylist" → "Senior Stylist"; name equal to sub-category → "Standard")
+- Display only: the voice AI, bookings and availability always use the full service name. The AI prompt is unchanged (names only)
+- Booking page: GET /api/book/:id/info returns services (sorted) + menu; public/book/index.html shows collapsible categories (first open, "N selected" badge). No categories → plain list as before
+- Settings → Services: rows grouped under category headings; Category / Sub-category inputs (datalist of existing values) on the add and edit rows. POST /api/services puts new services at the end (sort_order max+1); PUT accepts category, subcategory, sort_order. No reorder UI yet
 
 ## Environment Variables (set in Render)
 SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, NODE_ENV, STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_STARTER_PRICE_ID, STRIPE_PRO_PRICE_ID, STRIPE_PRICE_ID (legacy fallback), STRIPE_WEBHOOK_SECRET, JWT_SECRET, RENDER_EXTERNAL_URL

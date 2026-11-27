@@ -7,6 +7,7 @@ const QRCode = require('qrcode');
 const queueService = require('./queueService');
 const { rebuildAndPatchVapiPrompt } = require('./vapiService');
 const { fetchAll } = require('./fetchAll');
+const { sortServices, cleanLabel } = require('./serviceMenu');
 const { isLockedAccount, LOCKED_MESSAGE } = require('./lockedAccounts');
 const bcrypt = require('bcryptjs');
 const { DateTime } = require('luxon');
@@ -452,7 +453,7 @@ router.get('/api/services', async (req, res) => {
       .order('name', { ascending: true });
 
     if (error) throw error;
-    res.json({ services });
+    res.json({ services: sortServices(services || []) });
   } catch (err) {
     console.error('GET /api/services error:', err.message);
     res.status(500).json({ error: err.message });
@@ -465,9 +466,22 @@ router.post('/api/services', async (req, res) => {
   if (!name) return res.status(400).json({ error: 'Service name is required.' });
 
   try {
+    // New services go to the end of the menu
+    const { data: last } = await supabase
+      .from('services')
+      .select('sort_order')
+      .eq('business_id', req.business.id)
+      .not('sort_order', 'is', null)
+      .order('sort_order', { ascending: false })
+      .limit(1);
+    const sort_order = last && last[0] ? last[0].sort_order + 1 : null;
+
     const { data: service, error } = await supabase
       .from('services')
-      .insert({ business_id: req.business.id, name, price, duration_minutes, description })
+      .insert({
+        business_id: req.business.id, name, price, duration_minutes, description,
+        category: cleanLabel(req.body.category), subcategory: cleanLabel(req.body.subcategory), sort_order,
+      })
       .select()
       .single();
 
@@ -497,12 +511,15 @@ router.put('/api/services/replace', async (req, res) => {
 
     // Step 2: Build insert payload — strip id/business_id/created_at so Supabase generates fresh IDs
     const toInsert = services
-      .map(s => ({
+      .map((s, i) => ({
         business_id:      req.business.id,
         name:             s.name,
         price:            s.price,
         duration_minutes: s.duration_minutes,
         description:      s.description || null,
+        category:         cleanLabel(s.category),
+        subcategory:      cleanLabel(s.subcategory),
+        sort_order:       Number.isFinite(s.sort_order) ? s.sort_order : i + 1,
       }))
       .filter(s => s.name && s.name.trim());
 
@@ -541,6 +558,11 @@ router.put('/api/services/:id', async (req, res) => {
     const allowed = ['name', 'price', 'duration_minutes', 'description'];
     const updates = {};
     allowed.forEach(f => { if (req.body[f] !== undefined) updates[f] = req.body[f]; });
+    ['category', 'subcategory'].forEach(f => { if (req.body[f] !== undefined) updates[f] = cleanLabel(req.body[f]); });
+    if (req.body.sort_order !== undefined) {
+      const n = parseInt(req.body.sort_order, 10);
+      updates.sort_order = Number.isFinite(n) ? n : null;
+    }
 
     const { data: service, error } = await supabase
       .from('services')

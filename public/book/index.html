@@ -21,6 +21,22 @@
     .service-card-name { font-size: 15px; font-weight: 600; }
     .service-card-meta { font-size: 13px; color: #6b7280; margin-top: 2px; }
     .service-card-price { font-size: 16px; font-weight: 700; color: #534AB7; white-space: nowrap; }
+    button.service-card { width: 100%; background: #fff; font: inherit; color: inherit; text-align: left; }
+    button.service-card:focus-visible { outline: 3px solid #c7c2f3; outline-offset: 2px; }
+    /* Categories (collapsible) */
+    .svc-cat { border: 1.5px solid #e5e7eb; border-radius: 14px; background: #fff; }
+    .svc-cat > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 14px 16px; font-size: 16px; font-weight: 700; border-radius: 14px; }
+    .svc-cat > summary::-webkit-details-marker { display: none; }
+    .svc-cat > summary:focus-visible { outline: 3px solid #c7c2f3; outline-offset: 2px; }
+    .svc-cat > summary::before { content: ''; width: 8px; height: 8px; border-right: 2px solid #6b7280; border-bottom: 2px solid #6b7280; transform: rotate(-45deg); transition: transform 0.15s; flex: none; margin-right: 2px; }
+    .svc-cat[open] > summary::before { transform: rotate(45deg); }
+    .svc-cat-name { flex: 1; }
+    .svc-cat-count { font-size: 13px; font-weight: 500; color: #6b7280; white-space: nowrap; }
+    .svc-cat-picked { font-size: 12px; font-weight: 700; color: #fff; background: #534AB7; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+    .svc-cat-body { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 14px; }
+    .svc-sub { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #6b7280; margin: 8px 4px 0; }
+    .svc-sub-list { display: flex; flex-direction: column; gap: 8px; }
+    @media (prefers-reduced-motion: reduce) { .svc-cat > summary::before { transition: none; } }
     /* Date + slots */
     input[type="date"] { width: 100%; padding: 10px 12px; border: 1.5px solid #e5e7eb; border-radius: 10px; font-size: 15px; color: #111827; background: #fff; margin-bottom: 4px; }
     input[type="date"]:focus { outline: none; border-color: #534AB7; }
@@ -161,20 +177,67 @@ function goTo(n) {
 }
 
 // ── Step 1: Services ──────────────────────────────────────────────────────────
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// 30 → "30 min", 60 → "1 hr", 90 → "1 hr 30 min"
+function fmtDur(min) {
+  const m = Math.round(Number(min) || 0);
+  if (m <= 0) return '';
+  const h = Math.floor(m / 60), r = m % 60;
+  return [h ? `${h} hr` : '', r ? `${r} min` : ''].filter(Boolean).join(' ');
+}
+
+function serviceCard(s, label) {
+  const price = s.price != null && s.price !== '' && Number(s.price) > 0 ? '$' + Number(s.price) : '';
+  return `
+    <button type="button" class="service-card" onclick="selectServiceById('${esc(s.id)}')" data-id="${esc(s.id)}" aria-pressed="false">
+      <div>
+        <div class="service-card-name">${esc(label || s.name)}</div>
+        <div class="service-card-meta">${esc(fmtDur(s.duration_minutes || 60))}</div>
+      </div>
+      <div class="service-card-price">${esc(price)}</div>
+    </button>`;
+}
+
 function renderServices(services) {
   const list = document.getElementById('serviceList');
   if (!services || !services.length) {
     list.innerHTML = '<p class="msg">No services available.</p>';
     return;
   }
-  list.innerHTML = services.map(s => `
-    <div class="service-card" onclick="selectServiceById('${s.id}')" data-id="${s.id}">
-      <div>
-        <div class="service-card-name">${s.name}</div>
-        <div class="service-card-meta">${s.duration_minutes || 60} min</div>
-      </div>
-      <div class="service-card-price">${s.price ? '$' + s.price : ''}</div>
-    </div>`).join('');
+  const byId = Object.fromEntries(services.map(s => [s.id, s]));
+  const menu = state.info && state.info.menu;
+  const categorized = menu && menu.length && menu.some(c => c.name);
+
+  // No categories: a plain list, as before
+  if (!categorized) {
+    list.innerHTML = services.map(s => serviceCard(s)).join('');
+    return;
+  }
+
+  const entryHtml = e => e.type === 'group'
+    ? `<p class="svc-sub">${esc(e.name)}</p><div class="svc-sub-list">${e.services.map(x => byId[x.id] ? serviceCard(byId[x.id], x.label) : '').join('')}</div>`
+    : (byId[e.id] ? serviceCard(byId[e.id], e.label) : '');
+
+  list.innerHTML = menu.map((c, i) => `
+    <details class="svc-cat" data-cat="${i}"${i === 0 ? ' open' : ''}>
+      <summary>
+        <span class="svc-cat-name">${esc(c.name)}</span>
+        <span class="svc-cat-picked" hidden></span>
+        <span class="svc-cat-count">${c.count} ${c.count === 1 ? 'service' : 'services'}</span>
+      </summary>
+      <div class="svc-cat-body">${c.entries.map(entryHtml).join('')}</div>
+    </details>`).join('');
+}
+
+// Show "2 selected" on each category so picks stay visible when it's closed
+function updateCategoryCounts() {
+  document.querySelectorAll('.svc-cat').forEach(cat => {
+    const n = [...cat.querySelectorAll('.service-card')].filter(el => state.services.some(x => x.id === el.dataset.id)).length;
+    const badge = cat.querySelector('.svc-cat-picked');
+    badge.hidden = n === 0;
+    badge.textContent = `${n} selected`;
+  });
 }
 
 function selectServiceById(id) {
@@ -187,16 +250,19 @@ function selectServiceById(id) {
     state.services.push(s);
   }
   state.time = null;
-  document.querySelectorAll('.service-card').forEach(el =>
-    el.classList.toggle('selected', state.services.some(x => x.id === el.dataset.id))
-  );
+  document.querySelectorAll('.service-card').forEach(el => {
+    const on = state.services.some(x => x.id === el.dataset.id);
+    el.classList.toggle('selected', on);
+    el.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  updateCategoryCounts();
   const total = state.services.reduce((sum, x) => sum + (x.duration_minutes || 60), 0);
   const price = state.services.reduce((sum, x) => sum + (x.price || 0), 0);
   const summary = document.getElementById('selectionSummary');
   if (state.services.length > 0) {
     summary.style.display = 'flex';
     document.getElementById('selSvcNames').textContent = state.services.map(x => x.name).join(' + ');
-    document.getElementById('selTotal').textContent = `$${price} · ${total} min`;
+    document.getElementById('selTotal').textContent = `$${price} · ${fmtDur(total)}`;
   } else {
     summary.style.display = 'none';
   }
@@ -310,7 +376,7 @@ function prepareConfirm() {
   const svcLabel      = state.services.map(s => s.name).join(' + ');
   document.getElementById('confirmSummary').innerHTML = [
     ['Service',     svcLabel + (totalPrice ? ` — $${totalPrice}` : '')],
-    ['Duration',    totalDuration + ' min'],
+    ['Duration',    fmtDur(totalDuration)],
     ['Date',        state.date],
     ['Time',        fmt(state.time)],
     state.barberName      ? ['Team member', state.barberName]      : null,

@@ -5,7 +5,11 @@
  * Create (or refresh) the Framar Salon demo account: demo@bimblyai.com.
  *
  *   node scripts/create-demo-account.js --password '<password>'   # first run: creates everything
- *   node scripts/create-demo-account.js --reset-data               # wipe and re-seed the sample data
+ *   node scripts/create-demo-account.js --reset-data               # new sample bookings/clients/walk-ins around the
+ *                                                                  # shop's CURRENT hours and menu (keeps dashboard edits),
+ *                                                                  # and sets categories on Framar's services
+ *   node scripts/create-demo-account.js --categorize               # only set categories on Framar's services
+ *   node scripts/create-demo-account.js --reset-shop               # also reset details, hours, team and menu to Framar's
  *   node scripts/create-demo-account.js --no-phone                 # skip buying a phone number / AI
  *   node scripts/create-demo-account.js --password '<new>'         # change the demo password
  *
@@ -75,28 +79,30 @@ const TEAM = [
 ];
 
 // Prices from framarsalon.com (CAD, before HST). Lengths are estimates: the site lists none.
+const CUT = 'Cut & Finish', COLOUR = 'Colour', TEXTURE = 'Texture & Care', DRESSING = 'Hair Dressing';
 const SERVICES = [
-  ["Women's Cut & Finish – Stylist", 68, 60],
-  ["Women's Cut & Finish – Senior Stylist", 83, 60],
-  ["Women's Cut & Finish – Creative Director", 105, 60],
-  ["Men's Cut & Finish – Stylist", 44, 30],
-  ["Men's Cut & Finish – Senior Stylist", 52, 30],
-  ["Men's Cut & Finish – Creative Director", 62, 30],
-  ['Cleanse and Finish', 49, 45],
-  ['Cleanse and Finish – Creative Director', 60, 45],
-  ['Permanent Colour – Full Head', 115, 120],
-  ['Permanent Colour – Regrowth', 80, 90],
-  ['Semi-Permanent Colour', 80, 90],
-  ['Highlights / Lowlights – Full Head', 200, 150],
-  ['Highlights / Lowlights – Partial', 150, 120],
-  ['Balayage', 220, 180],
-  ['Permanent Wave (Perm)', 175, 120],
-  ['Keratin Treatment', 450, 180],
-  ['Conditioning Treatment', 55, 30],
-  ['Set and Style Finish', 90, 60],
-  ['Updo Style', 140, 60],
-  ['Set and Updo Style', 170, 90],
-].map(([name, price, duration_minutes]) => ({ name, price, duration_minutes, is_active: true }));
+  // name, price, minutes, category, sub-category (as on framarsalon.com)
+  ["Women's Cut & Finish – Stylist", 68, 60, CUT, "Women's Cut & Finish"],
+  ["Women's Cut & Finish – Senior Stylist", 83, 60, CUT, "Women's Cut & Finish"],
+  ["Women's Cut & Finish – Creative Director", 105, 60, CUT, "Women's Cut & Finish"],
+  ["Men's Cut & Finish – Stylist", 44, 30, CUT, "Men's Cut & Finish"],
+  ["Men's Cut & Finish – Senior Stylist", 52, 30, CUT, "Men's Cut & Finish"],
+  ["Men's Cut & Finish – Creative Director", 62, 30, CUT, "Men's Cut & Finish"],
+  ['Cleanse and Finish', 49, 45, CUT, 'Cleanse and Finish'],
+  ['Cleanse and Finish – Creative Director', 60, 45, CUT, 'Cleanse and Finish'],
+  ['Permanent Colour – Full Head', 115, 120, COLOUR, 'Permanent Colour'],
+  ['Permanent Colour – Regrowth', 80, 90, COLOUR, 'Permanent Colour'],
+  ['Semi-Permanent Colour', 80, 90, COLOUR, null],
+  ['Highlights / Lowlights – Full Head', 200, 150, COLOUR, 'Highlights / Lowlights'],
+  ['Highlights / Lowlights – Partial', 150, 120, COLOUR, 'Highlights / Lowlights'],
+  ['Balayage', 220, 180, COLOUR, null],
+  ['Permanent Wave (Perm)', 175, 120, TEXTURE, null],
+  ['Keratin Treatment', 450, 180, TEXTURE, null],
+  ['Conditioning Treatment', 55, 30, TEXTURE, null],
+  ['Set and Style Finish', 90, 60, DRESSING, null],
+  ['Updo Style', 140, 60, DRESSING, null],
+  ['Set and Updo Style', 170, 90, DRESSING, null],
+].map(([name, price, duration_minutes, category, subcategory], i) => ({ name, price, duration_minutes, category, subcategory, sort_order: i + 1, is_active: true }));
 
 // What each level usually does, with rough weights
 const BY_ROLE = {
@@ -153,17 +159,17 @@ function serviceFor(member, client) {
 const toTime = minutes => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}:00`;
 const toMinutes = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
 
-function makeBookings(businessId, clients) {
+function makeBookings(businessId, clients, hoursByDay, services) {
   const now = DateTime.now().setZone(TZ);
   const today = now.startOf('day');
-  const durations = Object.fromEntries(SERVICES.map(s => [s.name, s.duration_minutes]));
+  const durations = Object.fromEntries(services.map(s => [s.name, parseInt(s.duration_minutes, 10) || 60]));
   const seen = new Set();
   const bookings = [];
   const walkIns = [];
 
   for (let offset = -56; offset <= 14; offset++) {
     const day = today.plus({ days: offset });
-    const hours = SHOP.business_hours[day.toFormat('cccc').toLowerCase()];
+    const hours = hoursByDay[day.toFormat('cccc').toLowerCase()];
     if (!hours || hours.closed) continue;
     const open = toMinutes(hours.open), close = toMinutes(hours.close);
     // Busier in the past (it's history); lighter ahead, so callers can still find open times
@@ -176,6 +182,7 @@ function makeBookings(businessId, clients) {
         const client = weighted(clients.map(c => [c, c.weight]));
         const service = serviceFor(member, client);
         const length = durations[service];
+        if (!length) { t += 30; continue; } // service was removed from the menu
         if (t + length > close) break;
 
         const start = day.set({ hour: Math.floor(t / 60), minute: t % 60 });
@@ -256,17 +263,19 @@ async function must(promise, what) {
   return data;
 }
 
+// Sample activity only: bookings, clients, walk-ins, blocked time.
+// Uses the shop's CURRENT hours, team and services, so edits made in the dashboard are kept.
 async function seedData(business) {
   const id = business.id;
-  console.log('🧹 Clearing old demo data…');
-  for (const table of ['bookings', 'walk_in_queue', 'clients', 'services', 'calendar_blocks']) {
+  console.log('🧹 Clearing old sample bookings, clients and walk-ins…');
+  for (const table of ['bookings', 'walk_in_queue', 'clients', 'calendar_blocks']) {
     await must(supabase.from(table).delete().eq('business_id', id), `clear ${table}`);
   }
-
-  await must(supabase.from('services').insert(SERVICES.map(s => ({ ...s, business_id: id }))), 'insert services');
+  const services = await must(supabase.from('services').select('name, duration_minutes').eq('business_id', id).eq('is_active', true), 'load services');
+  const hoursByDay = business.business_hours || SHOP.business_hours;
 
   const clients = makeClients();
-  const { bookings, walkIns } = makeBookings(id, clients);
+  const { bookings, walkIns } = makeBookings(id, clients, hoursByDay, services);
   const firstSeen = {};
   for (const b of bookings) if (!firstSeen[b.customer_phone] || b.created_at < firstSeen[b.customer_phone]) firstSeen[b.customer_phone] = b.created_at;
   const clientRows = clients
@@ -283,7 +292,28 @@ async function seedData(business) {
   if (blocks.error) console.warn('⚠️  Blocked time not added:', blocks.error.message);
 
   const upcoming = bookings.filter(b => b.status === 'confirmed').length;
-  console.log(`🌱 Seeded ${SERVICES.length} services, ${clientRows.length} clients, ${bookings.length} bookings (${upcoming} upcoming), ${walkIns.length} walk-ins`);
+  console.log(`🌱 Seeded ${clientRows.length} clients, ${bookings.length} bookings (${upcoming} upcoming), ${walkIns.length} walk-ins`);
+}
+
+// Replace the whole menu with Framar's (first run, or --reset-shop)
+async function resetMenu(business) {
+  await must(supabase.from('services').delete().eq('business_id', business.id), 'clear services');
+  await must(supabase.from('services').insert(SERVICES.map(s => ({ ...s, business_id: business.id }))), 'insert services');
+  console.log(`📋 Menu reset: ${SERVICES.length} services`);
+}
+
+// Fill in category, sub-category and order on services that match Framar's menu by
+// name, without touching prices, lengths or anything the shop added itself
+async function applyCategories(business) {
+  const current = await must(supabase.from('services').select('id, name').eq('business_id', business.id), 'load services');
+  let n = 0;
+  for (const row of current) {
+    const def = SERVICES.find(s => s.name === row.name);
+    if (!def) continue;
+    await must(supabase.from('services').update({ category: def.category, subcategory: def.subcategory, sort_order: def.sort_order }).eq('id', row.id), 'categorize');
+    n++;
+  }
+  console.log(`🗂️  Categories set on ${n} of ${current.length} services`);
 }
 
 (async () => {
@@ -313,11 +343,16 @@ async function seedData(business) {
     console.log(`🏪 Found ${business.name} (${business.id})${password ? ' — password changed' : ''}`);
   }
 
-  if (isNew || flag('--reset-data')) {
-    if (flag('--reset-data')) {
+  if (isNew || flag('--reset-shop')) {
+    if (!isNew) {
       business = await must(supabase.from('businesses').update({ ...SHOP, booking_slug: business.booking_slug, team_members: TEAM, barbers: TEAM })
         .eq('id', business.id).select('*').single(), 'reset business details');
     }
+    await resetMenu(business);
+  } else if (flag('--categorize') || flag('--reset-data')) {
+    await applyCategories(business);
+  }
+  if (isNew || flag('--reset-shop') || flag('--reset-data')) {
     await seedData(business);
   }
 

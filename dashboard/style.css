@@ -367,6 +367,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .list-row--add { background: #FBFCFD; border-top: 1px solid var(--rule-soft); }
 
 .svc-grid { grid-template-columns: minmax(0, 1fr) 120px 140px 92px; }
+.svc-cats { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.svc-cats .field { margin: 0; }
+.svc-group { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-top: 14px; padding-bottom: 8px; background: var(--tint); }
+.svc-group-name { font-family: var(--f-display); font-size: 15px; font-weight: 700; color: var(--graphite); }
+.svc-group-count { font-size: 13px; color: var(--graphite-2); }
 .team-grid { grid-template-columns: minmax(0, 1fr) 180px minmax(0, 1.1fr) 92px; }
 .hours-grid-row { grid-template-columns: 130px 64px minmax(0, 1fr); min-height: 62px; }
 .hours-times { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -587,6 +592,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .svc-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .svc-grid .svc-name { grid-column: 1 / -1; }
   .svc-grid.list-head { display: none; }
+  .svc-cats { grid-template-columns: 1fr; }
   .team-grid { grid-template-columns: 1fr; }
   .team-grid .team-cal, .team-grid .list-actions, .team-add-name { grid-column: auto; }
   .list-actions { justify-content: flex-start; }

@@ -1979,9 +1979,34 @@ function BlockDialog({ block, members, onClose, onSaved }) {
   );
 }
 
+// Same order and grouping as the booking page (server/serviceMenu.js)
+function sortServicesForMenu(list) {
+  return [...(list || [])].sort((a, b) => {
+    const ao = Number.isFinite(a.sort_order) ? a.sort_order : Infinity;
+    const bo = Number.isFinite(b.sort_order) ? b.sort_order : Infinity;
+    return ao !== bo ? ao - bo : String(a.name || '').localeCompare(String(b.name || ''));
+  });
+}
+
+function groupServicesByCategory(list) {
+  const sorted = sortServicesForMenu(list);
+  const categorized = sorted.some(s => (s.category || '').trim());
+  const groups = [];
+  const byName = {};
+  for (const s of sorted) {
+    const name = (s.category || '').trim() || (categorized ? 'No category' : '');
+    if (!byName[name]) { byName[name] = { name, services: [] }; groups.push(byName[name]); }
+    byName[name].services.push(s);
+  }
+  groups.sort((a, b) => (a.name === 'No category') - (b.name === 'No category'));
+  return { categorized, groups };
+}
+
+const uniqueLabels = values => [...new Set(values.map(v => (v || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+
 function ServicesSettings({ services, setServices }) {
   const toast = useToast();
-  const blank = { name: '', price: '', duration_minutes: '30' };
+  const blank = { name: '', price: '', duration_minutes: '30', category: '', subcategory: '' };
   const [draft, setDraft] = useState(blank);
   const [adding, setAdding] = useState(false);
   const [editId, setEditId] = useState(null);
@@ -1994,7 +2019,24 @@ function ServicesSettings({ services, setServices }) {
     name: s.name.trim(),
     price: s.price === '' ? null : Number(s.price),
     duration_minutes: s.duration_minutes === '' ? null : parseInt(s.duration_minutes, 10),
+    category: (s.category || '').trim() || null,
+    subcategory: (s.subcategory || '').trim() || null,
   });
+  const { categorized, groups } = groupServicesByCategory(services);
+  const categoryOptions = uniqueLabels(services.map(s => s.category));
+  const subcategoryOptions = uniqueLabels(services.map(s => s.subcategory));
+  const CategoryInputs = ({ value, onChange, idPrefix }) => (
+    <div className="svc-cats">
+      <Field label="Category" htmlFor={`${idPrefix}-cat`} hint="Groups services on your booking page, e.g. Colour">
+        <input id={`${idPrefix}-cat`} className="input" list="svc-category-options" placeholder="No category" value={value.category}
+          onChange={e => onChange({ category: e.target.value })} />
+      </Field>
+      <Field label="Sub-category" htmlFor={`${idPrefix}-sub`} hint="Optional, e.g. Women's Cut & Finish">
+        <input id={`${idPrefix}-sub`} className="input" list="svc-subcategory-options" placeholder="None" value={value.subcategory}
+          onChange={e => onChange({ subcategory: e.target.value })} />
+      </Field>
+    </div>
+  );
 
   const add = async e => {
     e.preventDefault();
@@ -2046,11 +2088,19 @@ function ServicesSettings({ services, setServices }) {
   );
 
   return (
-    <Card title="Services" description="What customers can book. Your AI receptionist quotes these prices and uses the length to fit appointments in. Changes save right away." flush>
+    <Card title="Services" description="What customers can book. Your AI receptionist quotes these prices and uses the length to fit appointments in. Categories group services on your booking page. Changes save right away." flush>
       <div className="list-rows">
         <div className="list-row list-head svc-grid"><span>Service</span><span>Price</span><span>Length</span><span></span></div>
         {services.length === 0 && <div className="list-empty">No services yet. Add your first one below.</div>}
-        {services.map(s => editId === s.id ? (
+        {groups.map(g => (
+          <React.Fragment key={g.name || 'all'}>
+            {categorized && (
+              <div className="list-row svc-group">
+                <span className="svc-group-name">{g.name}</span>
+                <span className="svc-group-count">{g.services.length} {g.services.length === 1 ? 'service' : 'services'}</span>
+              </div>
+            )}
+        {g.services.map(s => editId === s.id ? (
           <div key={s.id} className="list-row svc-grid">
             <input className="input svc-name" aria-label="Service name" value={edit.name} onChange={e => setEdit(x => ({ ...x, name: e.target.value }))} autoFocus />
             {PriceInput({ value: edit.price, onChange: e => setEdit(x => ({ ...x, price: e.target.value })) })}
@@ -2059,18 +2109,19 @@ function ServicesSettings({ services, setServices }) {
               <button className="btn btn--primary btn--sm" onClick={saveEdit} disabled={savingEdit}>{savingEdit ? '…' : 'Save'}</button>
               <button className="btn btn--ghost btn--sm btn--icon" aria-label="Cancel editing" onClick={() => setEditId(null)}><Icon name="x" /></button>
             </div>
+            {CategoryInputs({ value: edit, onChange: patch => setEdit(x => ({ ...x, ...patch })), idPrefix: `svc-edit-${s.id}` })}
           </div>
         ) : (
           <div key={s.id} className="list-row svc-grid">
             <div className="svc-name">
               <div className="cell-name">{s.name}</div>
-              {s.description && <div className="cell-sub">{s.description}</div>}
+              {(s.subcategory || s.description) && <div className="cell-sub">{[s.subcategory, s.description].filter(Boolean).join(' · ')}</div>}
             </div>
             <span className="num">{s.price != null && s.price !== '' ? fmtMoney(s.price, Number(s.price) % 1 ? 2 : 0) : <span className="muted">-</span>}</span>
             <span className="num">{s.duration_minutes ? `${s.duration_minutes} min` : <span className="muted">-</span>}</span>
             <div className="list-actions">
               <button className="btn btn--ghost btn--sm btn--icon" title="Edit" aria-label={`Edit ${s.name}`}
-                onClick={() => { setEditId(s.id); setEdit({ name: s.name || '', price: s.price ?? '', duration_minutes: s.duration_minutes ?? '' }); }}>
+                onClick={() => { setEditId(s.id); setEdit({ name: s.name || '', price: s.price ?? '', duration_minutes: s.duration_minutes ?? '', category: s.category || '', subcategory: s.subcategory || '' }); }}>
                 <Icon name="edit" />
               </button>
               <button className="btn btn--ghost btn--sm btn--icon" title="Remove" aria-label={`Remove ${s.name}`} onClick={() => setToDelete(s)}>
@@ -2079,6 +2130,8 @@ function ServicesSettings({ services, setServices }) {
             </div>
           </div>
         ))}
+          </React.Fragment>
+        ))}
         <form className="list-row list-row--add svc-grid" onSubmit={add}>
           <input className="input svc-name" placeholder="New service, e.g. Skin fade" aria-label="New service name" value={draft.name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} />
           {PriceInput({ value: draft.price, onChange: e => setDraft(d => ({ ...d, price: e.target.value })) })}
@@ -2086,8 +2139,11 @@ function ServicesSettings({ services, setServices }) {
           <div className="list-actions">
             <button type="submit" className="btn btn--primary btn--sm" disabled={adding || !draft.name.trim()}><Icon name="plus" />{adding ? 'Adding…' : 'Add'}</button>
           </div>
+          {CategoryInputs({ value: draft, onChange: patch => setDraft(d => ({ ...d, ...patch })), idPrefix: 'svc-new' })}
         </form>
       </div>
+      <datalist id="svc-category-options">{categoryOptions.map(c => <option key={c} value={c} />)}</datalist>
+      <datalist id="svc-subcategory-options">{subcategoryOptions.map(c => <option key={c} value={c} />)}</datalist>
       {toDelete && (
         <ConfirmDialog title={`Remove ${toDelete.name}?`} confirmLabel="Remove service" busy={deleting}
           onCancel={() => setToDelete(null)} onConfirm={remove}>

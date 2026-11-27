@@ -1,4 +1,5 @@
 const express  = require('express');
+const { buildMenu, sortServices } = require('./serviceMenu');
 const path     = require('path');
 const fs       = require('fs');
 const { createClient } = require('@supabase/supabase-js');
@@ -52,10 +53,11 @@ router.get('/api/book/:businessId/info', async (req, res) => {
 
     const { data: services } = await supabase
       .from('services')
-      .select('id, name, price, duration_minutes, description')
+      .select('id, name, price, duration_minutes, description, category, subcategory, sort_order')
       .eq('business_id', req.params.businessId)
       .eq('is_active', true)
       .order('name');
+    const sorted = sortServices(services || []);
 
     // Normalise team members: prefer team_members column, fall back to barbers
     const rawMembers = business.team_members || business.barbers || [];
@@ -76,7 +78,15 @@ router.get('/api/book/:businessId/info', async (req, res) => {
         logo_url:        business.logo_url || null,
         deposit_enabled: business.deposit_enabled || false,
       },
-      services: services || [],
+      services: sorted,
+      // Grouped for display: categories → sub-categories → services (ids only; details are in services)
+      menu: buildMenu(sorted).categories.map(c => ({
+        name: c.name,
+        count: c.count,
+        entries: c.entries.map(e => (e.type === 'group'
+          ? { type: 'group', name: e.name, services: e.services.map(x => ({ id: x.service.id, label: x.label })) }
+          : { type: 'service', id: e.service.id, label: e.label })),
+      })),
     });
   } catch (err) {
     console.error('GET /api/book/:businessId/info error:', err.message);
