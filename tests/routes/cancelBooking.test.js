@@ -90,3 +90,28 @@ test('cancellation text wording', () => {
   const msg = cancellationMessage({ name: 'Framar Salon' }, { customer_name: 'Sam Daniels', service_ids: ["Men's Cut & Finish – Stylist"], appointment_date: '2026-11-28', appointment_time: '12:00:00' });
   expect(msg).toBe("Hi Sam, your Men's Cut & Finish – Stylist appointment at Framar Salon on Saturday, November 28 at 12PM has been cancelled. Call or text us at this number to rebook.");
 });
+
+describe('POST /api/bookings/:id/status (completed / no-show / undo)', () => {
+  test.each(['completed', 'no-show', 'confirmed'])('%s', async status => {
+    const res = await request(buildApp()).post('/api/bookings/bk-1/status').send({ status });
+    expect(res.status).toBe(200);
+    expect(res.body.booking.status).toBe(status);
+    expect(sms.sendCancellationSMS).not.toHaveBeenCalled();
+  });
+
+  test('anything else → 400', async () => {
+    const res = await request(buildApp()).post('/api/bookings/bk-1/status').send({ status: 'cancelled' });
+    expect(res.status).toBe(400);
+    expect(updates).toHaveLength(0);
+  });
+
+  test('a cancelled booking → 409', async () => {
+    const res = await request(buildApp()).post('/api/bookings/bk-2/status').send({ status: 'completed' });
+    expect(res.status).toBe(409);
+  });
+
+  test("another shop's booking → 404", async () => {
+    const res = await request(buildApp()).post('/api/bookings/bk-other/status').send({ status: 'completed' });
+    expect(res.status).toBe(404);
+  });
+});

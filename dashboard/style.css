@@ -317,6 +317,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* ── The day book (today's appointments) ──────────────────────────────────── */
 .daybook { list-style: none; margin: 0; padding: 0; }
+.booking-actions { display: inline-flex; gap: 4px; justify-content: flex-end; flex-wrap: nowrap; }
+.team-list .daybook-aside { padding-right: 12px; }
 .team-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: start; }
 .team-list .daybook-row { min-height: 54px; }
 .is-cancelled { opacity: 0.55; }
@@ -636,4 +638,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}
+
+/* Team view on phones: keep the booking buttons, on their own line */
+@media (max-width: 768px) {
+  .team-list .daybook-aside { display: flex; grid-column: 1 / -1; padding: 0 16px 10px; flex-wrap: wrap; }
 }

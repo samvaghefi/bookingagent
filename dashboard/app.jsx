@@ -513,10 +513,44 @@ function StatCard({ icon, label, value, sub }) {
 }
 
 // ── Bookings table (shared by Home, Bookings, Client profile) ────────────────
-// A booking the shop can still cancel (not already cancelled, done or a no-show)
-function isCancellable(b) {
-  const st = String(b.status || '').toLowerCase();
-  return b.appointment_date && !['cancelled', 'canceled', 'completed', 'no-show', 'no_show', 'walk-in'].includes(st) && !String(b.id).startsWith('walkin-');
+// What the shop can do with a booking:
+//   today or earlier, still open → Completed · No-show (and Cancel today)
+//   later                        → Cancel
+//   completed / no-show          → Undo (back to booked)
+const isDone = b => ['completed', 'no-show', 'no_show'].includes(String(b.status || '').toLowerCase());
+const isWalkInRow = b => String(b.id || '').startsWith('walkin-') || String(b.status || '').toLowerCase() === 'walk-in';
+
+function BookingActions({ booking, onChange, onCancelClick }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState('');
+  if (!booking.appointment_date || isCancelled(booking) || isWalkInRow(booking)) return null;
+  const today = localISODate();
+  const started = booking.appointment_date <= today;
+  const who = booking.customer_name || 'this booking';
+  const mark = async status => {
+    setBusy(status);
+    try {
+      const d = await api(`/api/bookings/${booking.id}/status`, { method: 'POST', body: JSON.stringify({ status }) });
+      onChange(d.booking);
+      toast(status === 'completed' ? `${who}: completed` : status === 'no-show' ? `${who}: no-show. Not counted in revenue` : `${who}: back to booked`);
+    } catch (err) { toast(err.message, 'error'); }
+    finally { setBusy(''); }
+  };
+  if (isDone(booking)) {
+    return (
+      <div className="booking-actions">
+        <button className="btn btn--ghost btn--sm" disabled={!!busy} onClick={() => mark('confirmed')}
+          aria-label={`Undo ${String(booking.status).toLowerCase() === 'completed' ? 'completed' : 'no-show'} for ${who}`}>{busy ? '…' : 'Undo'}</button>
+      </div>
+    );
+  }
+  return (
+    <div className="booking-actions">
+      {started && <button className="btn btn--secondary btn--sm" disabled={!!busy} onClick={() => mark('completed')} aria-label={`Mark ${who} as completed`}><Icon name="check" />{busy === 'completed' ? '…' : 'Completed'}</button>}
+      {started && <button className="btn btn--ghost btn--sm" disabled={!!busy} onClick={() => mark('no-show')} aria-label={`Mark ${who} as a no-show`}>{busy === 'no-show' ? '…' : 'No-show'}</button>}
+      {booking.appointment_date >= today && <button className="btn btn--ghost btn--sm" disabled={!!busy} onClick={() => onCancelClick(booking)} aria-label={`Cancel ${who}`}>Cancel</button>}
+    </div>
+  );
 }
 
 // "Cancel this booking?" with the option to text the customer
@@ -556,7 +590,7 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
   const [toCancel, setToCancel] = useState(null);
 
   if (!bookings.length) return <EmptyState icon="phone" title={emptyTitle} sub={emptySub} />;
-  const showCancel = !!onBookingChange && bookings.some(isCancellable);
+  const showActions = !!onBookingChange && bookings.some(b => !isCancelled(b) && !isWalkInRow(b));
 
   const showDeposits = !compact && bookings.some(b => b.deposit_status && b.deposit_status !== 'none');
 
@@ -573,7 +607,7 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
             <th>Status</th>
             <th>Booked by</th>
             {showDeposits && <th className="col-actions">Deposit</th>}
-            {showCancel && <th className="col-actions"><span className="sr-only">Actions</span></th>}
+            {showActions && <th className="col-actions"><span className="sr-only">Actions</span></th>}
           </tr>
         </thead>
         <tbody>
@@ -604,18 +638,16 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
                     <DepositBadge status={b.deposit_status} />
                     {b.deposit_status === 'secured' && onDepositAction && (
                       <>
-                        <button className="btn btn--danger-outline btn--sm" onClick={() => setNoShow(b)}>No-show</button>
+                        <button className="btn btn--danger-outline btn--sm" onClick={() => setNoShow(b)}>Charge deposit</button>
                         <button className="btn btn--secondary btn--sm" onClick={() => onDepositAction(b.id, 'waive')}>Waive</button>
                       </>
                     )}
                   </div>
                 </td>
               )}
-              {showCancel && (
+              {showActions && (
                 <td className="col-actions">
-                  {isCancellable(b) && (
-                    <button className="btn btn--ghost btn--sm" onClick={() => setToCancel(b)} aria-label={`Cancel ${b.customer_name || 'this'} booking`}>Cancel</button>
-                  )}
+                  <BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} />
                 </td>
               )}
             </tr>
@@ -636,7 +668,7 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
             setNoShow(null);
           }}
         >
-          {noShow.customer_name || 'This customer'} will be charged their deposit for missing the appointment on {fmtDate(noShow.appointment_date)}. This can't be undone.
+          {noShow.customer_name || 'This customer'} will be charged their deposit for missing the appointment on {fmtDate(noShow.appointment_date)}, and the booking is marked as a no-show. This can't be undone.
         </ConfirmDialog>
       )}
     </div>
@@ -897,7 +929,7 @@ function DashboardHome({ business, go, queue }) {
         <StatCard icon="clock" label="Next 7 days" value={upcoming} sub="upcoming bookings" />
         <StatCard icon="trend" label="This month" value={thisMonth}
           sub={lastMonth || thisMonth ? <><span className={diff >= 0 ? 'trend-up' : 'trend-down'}>{diff >= 0 ? '+' : ''}{diff}</span> vs last month</> : 'bookings, including upcoming'} />
-        <StatCard icon="dollar" label="Est. revenue" value={fmtMoney(a.revenueEstimateThisMonth)} sub="booked this month, at your prices" />
+        <StatCard icon="dollar" label="Est. revenue" value={fmtMoney(a.revenueEstimateThisMonth)} sub="booked this month, at your prices, no-shows left out" />
       </div>
 
       <div className="grid-home">
@@ -1152,9 +1184,7 @@ function BookingsByTeam({ bookings, team, member, onBookingChange, showDates, em
                     </div>
                     <div className="daybook-aside row" style={{ gap: 6 }}>
                       <StatusBadge status={b.status} />
-                      {isCancellable(b) && (
-                        <button className="btn btn--ghost btn--sm" onClick={() => setToCancel(b)} aria-label={`Cancel ${b.customer_name || 'this'} booking`}>Cancel</button>
-                      )}
+                      <BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} />
                     </div>
                   </li>
                 ))}

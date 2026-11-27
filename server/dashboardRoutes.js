@@ -373,7 +373,10 @@ router.get('/api/analytics', async (req, res) => {
     const recentBookings = bookings.filter(b => b.appointment_date >= eightWeeksAgoStr && b.appointment_date <= fourWeeksAheadStr);
 
     // Revenue estimate this month: sum of each booked service's price
+    // No-shows didn't pay, so they don't count (they still count as bookings)
+    const isNoShow = b => ['no-show', 'no_show', 'noshow'].includes(String(b.status || '').toLowerCase());
     const revenueEstimateThisMonth = thisMonthBookings.reduce((sum, b) => {
+      if (isNoShow(b)) return sum;
       const raw = b.service_ids;
       const names = (Array.isArray(raw) ? raw : [raw]).filter(Boolean);
       if (!names.length) return sum + fallbackPrice;
@@ -1039,6 +1042,33 @@ router.post('/api/bookings/:id/cancel', async (req, res) => {
   }
 });
 
+// POST /api/bookings/:id/status { status } — after the appointment the shop marks it
+// 'completed' or 'no-show' ('confirmed' undoes either). No-shows don't count toward
+// estimated revenue. Charging a deposit is separate (/no-show below).
+const OUTCOMES = ['completed', 'no-show', 'confirmed'];
+router.post('/api/bookings/:id/status', async (req, res) => {
+  const status = String((req.body && req.body.status) || '').toLowerCase();
+  if (!OUTCOMES.includes(status)) return res.status(400).json({ error: 'Status must be completed, no-show or confirmed.' });
+  try {
+    const { data: booking, error } = await supabase
+      .from('bookings')
+      .select('id, status')
+      .eq('id', req.params.id)
+      .eq('business_id', req.business.id)
+      .single();
+    if (error || !booking) return res.status(404).json({ error: 'Booking not found.' });
+    if (['cancelled', 'canceled'].includes(String(booking.status || '').toLowerCase())) {
+      return res.status(409).json({ error: 'This booking was cancelled.' });
+    }
+    const { data: updated, error: upErr } = await supabase.from('bookings').update({ status }).eq('id', booking.id).select().single();
+    if (upErr) throw upErr;
+    res.json({ booking: updated });
+  } catch (err) {
+    console.error('POST /api/bookings/:id/status error:', err.message);
+    res.status(500).json({ error: 'We could not update this booking. Please try again.' });
+  }
+});
+
 router.post('/api/bookings/:id/no-show', async (req, res) => {
   try {
     const { data: booking, error } = await supabase
@@ -1057,6 +1087,7 @@ router.post('/api/bookings/:id/no-show', async (req, res) => {
       .eq('id', req.business.id)
       .single();
     await depositService.chargeNoShow(booking, business);
+    await supabase.from('bookings').update({ status: 'no-show' }).eq('id', booking.id);
     const { data: updated } = await supabase
       .from('bookings')
       .select('*')

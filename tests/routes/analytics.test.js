@@ -73,3 +73,17 @@ test('walk-ins count toward today, this month and revenue; no-shows and removed 
     WALK_INS = [];
   }
 });
+
+test('no-shows still count as bookings but not toward estimated revenue', async () => {
+  BOOKINGS.push({ appointment_date: earlierThisMonth, appointment_time: '13:00:00', customer_name: 'Dee', service_ids: ['Manicure'], status: 'no-show' });
+  BOOKINGS.push({ appointment_date: earlierThisMonth, appointment_time: '14:00:00', customer_name: 'Ed', service_ids: ['Manicure'], status: 'completed' });
+  WALK_INS = [];
+  try {
+    const res = await request(buildApp()).get('/api/analytics');
+    expect(res.status).toBe(200);
+    expect(res.body.totalBookingsThisMonth).toBe(4);           // Sarah, Ana, Dee (no-show), Ed
+    expect(res.body.revenueEstimateThisMonth).toBe(35 + 45 + 35); // Dee's manicure left out
+  } finally {
+    BOOKINGS.splice(-2, 2);
+  }
+});

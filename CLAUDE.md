@@ -165,6 +165,8 @@ SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_
 - Booking source labels (bookedByLabel/BookedBy in app.jsx, "Booked by" column): voice/null → "Bimbly · call", online → "Bimbly · online", walk_in → "Walk-in", manual → booked_by name
 - POST /api/bookings/:id/cancel { textCustomer } — status 'cancelled' + cancelled_at (scripts/migrations/add-booking-cancelled-at.sql), removes the Google Calendar event (deleteCalendarEvent), optional cancellation text (sendCancellationSMS). 409 if already cancelled. Cancelled bookings free the time (availability ignores them) and get no reminder. Deposits are left as they are
 - Dashboard cancelling: BookingsTable onBookingChange → "Cancel" button (isCancellable: not cancelled/completed/no-show) + CancelBookingDialog (Keep booking / Cancel booking, text-the-customer switch). On the Bookings page (list and by team member) and the client profile's booking history. Cancelled rows are dimmed and struck through
+- POST /api/bookings/:id/status { status: completed | no-show | confirmed (undo) } — 409 on cancelled bookings. BookingActions in the dashboard: today or earlier → Completed / No-show (+ Cancel today), later → Cancel, done → Undo. Charging a deposit (POST /no-show, button "Charge deposit") also sets status no-show
+- Est. revenue (GET /api/analytics) leaves out no-shows; they still count as bookings
 - Bookings page: List / By team member view (BookingsByTeam: a card per member in time order, plus "No team member chosen"; choice remembered in localStorage) and a team member filter
 - GET  /api/services — all services for the business
 - POST /api/services — create service { name, price, duration_minutes, description }
