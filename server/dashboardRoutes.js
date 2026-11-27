@@ -13,8 +13,8 @@ const bcrypt = require('bcryptjs');
 const { DateTime } = require('luxon');
 const { passwordError } = require('./signupValidation');
 const availability = require('./availabilityService');
-const { createCalendarEvent } = require('./calendarService');
-const { sendCustomerSMS } = require('./notificationService');
+const { createCalendarEvent, deleteCalendarEvent } = require('./calendarService');
+const { sendCustomerSMS, sendCancellationSMS } = require('./notificationService');
 const { maybeScheduleReminder } = require('./reminderService');
 const { phoneKey, phoneVariants, toE164, ensureClient } = require('./clientService');
 
@@ -999,6 +999,46 @@ router.put('/api/business/recording', async (req, res) => {
 });
 
 // ── No-Show Deposits ──────────────────────────────────────────────────────────
+// POST /api/bookings/:id/cancel { textCustomer } — the shop cancels a booking.
+// Frees the time (cancelled bookings don't count for availability), skips its
+// reminder, removes the Google Calendar event and can text the customer.
+router.post('/api/bookings/:id/cancel', async (req, res) => {
+  try {
+    const { data: booking, error } = await supabase
+      .from('bookings')
+      .select('*')
+      .eq('id', req.params.id)
+      .eq('business_id', req.business.id)
+      .single();
+    if (error || !booking) return res.status(404).json({ error: 'Booking not found.' });
+    if (['cancelled', 'canceled'].includes(String(booking.status || '').toLowerCase())) {
+      return res.status(409).json({ error: 'This booking is already cancelled.' });
+    }
+
+    const updates = { status: 'cancelled', cancelled_at: new Date().toISOString() };
+    let { data: updated, error: upErr } = await supabase.from('bookings').update(updates).eq('id', booking.id).select().single();
+    if (upErr && /cancelled_at/.test(upErr.message || '')) { // migration not applied yet
+      ({ data: updated, error: upErr } = await supabase.from('bookings').update({ status: 'cancelled' }).eq('id', booking.id).select().single());
+    }
+    if (upErr) throw upErr;
+
+    const { data: business } = await supabase
+      .from('businesses')
+      .select('id, name, twilio_phone, google_access_token, google_refresh_token')
+      .eq('id', req.business.id)
+      .single();
+    const calendarRemoved = booking.google_calendar_event_id && business
+      ? await deleteCalendarEvent(business, booking.google_calendar_event_id) : false;
+    const texted = req.body && req.body.textCustomer && business ? await sendCancellationSMS(business, booking) : false;
+
+    console.log(`🚫 Booking ${booking.id} cancelled from the dashboard${texted ? ' (customer texted)' : ''}`);
+    res.json({ booking: updated, texted, calendarRemoved });
+  } catch (err) {
+    console.error('POST /api/bookings/:id/cancel error:', err.message);
+    res.status(500).json({ error: 'We could not cancel this booking. Please try again.' });
+  }
+});
+
 router.post('/api/bookings/:id/no-show', async (req, res) => {
   try {
     const { data: booking, error } = await supabase

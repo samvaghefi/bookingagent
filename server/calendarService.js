@@ -172,7 +172,25 @@ async function getFreeBusy(business, calendarId, date, timezone) {
   }
 }
 
+// Remove a booking's event from the shop's calendar (cancelled booking).
+// Never throws: an event that's already gone, or no calendar connected, is fine.
+async function deleteCalendarEvent(business, eventId) {
+  if (!eventId || !business.google_access_token || !business.google_refresh_token) return false;
+  try {
+    const calendar = await getCalendarClient(business);
+    await calendar.events.delete({ calendarId: 'primary', eventId });
+    console.log(`🗓️  Calendar event removed: ${eventId}`);
+    return true;
+  } catch (err) {
+    const code = err.code || (err.response && err.response.status);
+    if (code === 404 || code === 410) return true;
+    console.warn('⚠️  Could not remove calendar event:', err.message);
+    return false;
+  }
+}
+
 module.exports = {
+  deleteCalendarEvent,
   getAuthUrl,
   getTokensFromCode,
   getPrimaryCalendarEmail,

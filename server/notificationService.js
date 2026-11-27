@@ -383,7 +383,33 @@ async function sendReminderSMS(business, booking) {
   }
 }
 
+// Tell the customer their appointment was cancelled by the shop
+function cancellationMessage(business, booking) {
+  const services = Array.isArray(booking.service_ids) ? booking.service_ids.filter(Boolean).join(' and ') : (booking.service_ids || '');
+  const d = new Date(`${booking.appointment_date}T12:00:00`);
+  const day = isNaN(d) ? booking.appointment_date : d.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' });
+  const [hStr, mStr] = String(booking.appointment_time || '00:00').split(':');
+  const h = parseInt(hStr, 10), m = parseInt(mStr, 10);
+  const time = `${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : ''}${h >= 12 ? 'PM' : 'AM'}`;
+  const first = String(booking.customer_name || '').trim().split(/\s+/)[0];
+  return `Hi${first ? ' ' + first : ''}, your ${services ? services + ' ' : ''}appointment at ${business.name} on ${day} at ${time} has been cancelled. Call or text us at this number to rebook.`;
+}
+
+async function sendCancellationSMS(business, booking) {
+  if (!booking.customer_phone || !business.twilio_phone) return false;
+  try {
+    await twilioClient.messages.create({ body: cancellationMessage(business, booking), from: business.twilio_phone, to: booking.customer_phone });
+    console.log(`✉️  Cancellation SMS sent to ${booking.customer_phone}`);
+    return true;
+  } catch (error) {
+    console.error('Cancellation SMS error:', error.message);
+    return false;
+  }
+}
+
 module.exports = {
+  sendCancellationSMS,
+  cancellationMessage,
   sendCustomerSMS,
   sendOwnerEmail,
   sendWelcomeEmail,

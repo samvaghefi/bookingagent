@@ -513,11 +513,50 @@ function StatCard({ icon, label, value, sub }) {
 }
 
 // ── Bookings table (shared by Home, Bookings, Client profile) ────────────────
-function BookingsTable({ bookings, showCustomer = true, compact = false, onClientClick, onDepositAction, emptyTitle = 'No bookings yet', emptySub = 'Your AI receptionist is ready to take calls.' }) {
+// A booking the shop can still cancel (not already cancelled, done or a no-show)
+function isCancellable(b) {
+  const st = String(b.status || '').toLowerCase();
+  return b.appointment_date && !['cancelled', 'canceled', 'completed', 'no-show', 'no_show', 'walk-in'].includes(st) && !String(b.id).startsWith('walkin-');
+}
+
+// "Cancel this booking?" with the option to text the customer
+function CancelBookingDialog({ booking, onClose, onCancelled }) {
+  const toast = useToast();
+  const hasPhone = !!booking.customer_phone;
+  const [textCustomer, setTextCustomer] = useState(hasPhone);
+  const [busy, setBusy] = useState(false);
+  const confirm = async () => {
+    setBusy(true);
+    try {
+      const d = await api(`/api/bookings/${booking.id}/cancel`, { method: 'POST', body: JSON.stringify({ textCustomer: hasPhone && textCustomer }) });
+      onCancelled(d.booking);
+      toast(textCustomer && hasPhone ? (d.texted ? 'Booking cancelled and customer texted' : "Booking cancelled. The text didn't send") : 'Booking cancelled', textCustomer && hasPhone && !d.texted ? 'error' : undefined);
+      onClose();
+    } catch (err) {
+      toast(err.message, 'error');
+      setBusy(false);
+    }
+  };
+  return (
+    <ConfirmDialog title="Cancel this booking?" confirmLabel="Cancel booking" cancelLabel="Keep booking" busy={busy} onCancel={onClose} onConfirm={confirm}>
+      <p>
+        <strong>{booking.customer_name || 'This customer'}</strong>, {fmtServices(booking.service_ids) || 'appointment'} on {fmtDate(booking.appointment_date, { weekday: 'long', month: 'long', day: 'numeric' })} at {fmtTime(booking.appointment_time)}
+        {booking.preferred_barber ? ` with ${booking.preferred_barber}` : ''}. The time opens up for other bookings. This can't be undone.
+      </p>
+      <SwitchRow id="cancel-text" title="Text the customer that it's cancelled"
+        description={hasPhone ? `Sent to ${fmtPhone(booking.customer_phone)} from your Bimbly number.` : 'No phone number on this booking.'}
+        checked={hasPhone && textCustomer} disabled={!hasPhone || busy} onChange={setTextCustomer} />
+    </ConfirmDialog>
+  );
+}
+
+function BookingsTable({ bookings, showCustomer = true, compact = false, onClientClick, onDepositAction, onBookingChange, emptyTitle = 'No bookings yet', emptySub = 'Your AI receptionist is ready to take calls.' }) {
   const [noShow, setNoShow] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [toCancel, setToCancel] = useState(null);
 
   if (!bookings.length) return <EmptyState icon="phone" title={emptyTitle} sub={emptySub} />;
+  const showCancel = !!onBookingChange && bookings.some(isCancellable);
 
   const showDeposits = !compact && bookings.some(b => b.deposit_status && b.deposit_status !== 'none');
 
@@ -534,11 +573,12 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
             <th>Status</th>
             <th>Booked by</th>
             {showDeposits && <th className="col-actions">Deposit</th>}
+            {showCancel && <th className="col-actions"><span className="sr-only">Actions</span></th>}
           </tr>
         </thead>
         <tbody>
           {bookings.map(b => (
-            <tr key={b.id}>
+            <tr key={b.id} className={isCancelled(b) ? 'is-cancelled' : ''}>
               {showCustomer && (
                 <td>
                   {onClientClick && b.customer_phone ? (
@@ -571,10 +611,18 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
                   </div>
                 </td>
               )}
+              {showCancel && (
+                <td className="col-actions">
+                  {isCancellable(b) && (
+                    <button className="btn btn--ghost btn--sm" onClick={() => setToCancel(b)} aria-label={`Cancel ${b.customer_name || 'this'} booking`}>Cancel</button>
+                  )}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
       </table>
+      {toCancel && <CancelBookingDialog booking={toCancel} onClose={() => setToCancel(null)} onCancelled={onBookingChange} />}
       {noShow && (
         <ConfirmDialog
           title="Charge the no-show deposit?"
@@ -954,6 +1002,11 @@ function BookingsPage({ business, clients, go, initialDate }) {
     if (isISODate(initialDate)) { setFilter('date'); setPickedDate(initialDate); }
   }, [initialDate]);
   const pickDate = d => { setPickedDate(d); setFilter('date'); };
+  const team = normalizeTeam(business && (business.team_members || business.barbers)).filter(m => m.name);
+  const [member, setMember] = useState('');          // '' = everyone, '__none' = no team member
+  const [view, setView] = useState(() => { try { return localStorage.getItem('bimbly_bookings_view') || 'list'; } catch { return 'list'; } });
+  const chooseView = v => { setView(v); try { localStorage.setItem('bimbly_bookings_view', v); } catch {} };
+  const onBookingChange = updated => setBookings(bs => bs.map(b => b.id === updated.id ? updated : b));
   const [search, setSearch] = useState('');
   const onDepositAction = useDepositAction(setBookings);
 
@@ -982,9 +1035,10 @@ function BookingsPage({ business, clients, go, initialDate }) {
   }, [filter, pickedDate, reloadKey]);
 
   const q = search.trim().toLowerCase();
-  const shown = q
-    ? bookings.filter(b => [b.customer_name, b.customer_phone, fmtServices(b.service_ids), b.preferred_barber, bookedByLabel(b).text].some(v => String(v || '').toLowerCase().includes(q)))
-    : bookings;
+  const onTeam = name => team.some(m => m.name.toLowerCase() === String(name || '').trim().toLowerCase());
+  const shown = bookings
+    .filter(b => !q || [b.customer_name, b.customer_phone, fmtServices(b.service_ids), b.preferred_barber, bookedByLabel(b).text].some(v => String(v || '').toLowerCase().includes(q)))
+    .filter(b => !member || (member === '__none' ? !onTeam(b.preferred_barber) : String(b.preferred_barber || '').toLowerCase() === member.toLowerCase()));
 
   const emptyCopy = {
     upcoming: ['Nothing booked ahead yet', 'Upcoming appointments appear here as Bimbly books them.'],
@@ -1016,16 +1070,35 @@ function BookingsPage({ business, clients, go, initialDate }) {
         </div>
         <button className="btn btn--primary" style={{ marginLeft: 'auto' }} onClick={() => setAdding(true)}><Icon name="plus" /> Add booking</button>
       </div>
+      {team.length > 1 && (
+        <div className="toolbar">
+          <div className="segmented" role="tablist" aria-label="View">
+            <button role="tab" aria-selected={view === 'list'} className={`segment ${view === 'list' ? 'active' : ''}`} onClick={() => chooseView('list')}>List</button>
+            <button role="tab" aria-selected={view === 'team'} className={`segment ${view === 'team' ? 'active' : ''}`} onClick={() => chooseView('team')}>By team member</button>
+          </div>
+          <select className="select select--sm" aria-label="Team member" value={member} onChange={e => setMember(e.target.value)}>
+            <option value="">All team members</option>
+            {team.map(m => <option key={m.name} value={m.name}>{m.role ? `${m.name} · ${m.role}` : m.name}</option>)}
+            <option value="__none">No team member chosen</option>
+          </select>
+        </div>
+      )}
       {adding && <AddBookingDialog business={business} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); setReloadKey(k => k + 1); }} />}
 
       {error && <Notice type="error">{error}</Notice>}
 
+      {!loading && view === 'team' && team.length > 1 ? (
+        <BookingsByTeam bookings={shown} team={team} member={member} onBookingChange={onBookingChange}
+          showDates={filter !== 'today' && filter !== 'date'}
+          emptyTitle={q ? 'No matches' : emptyCopy[0]} />
+      ) : (
       <section className="card">
         {loading ? <Spinner /> : (
           <>
             <BookingsTable
               bookings={shown}
               onDepositAction={onDepositAction}
+              onBookingChange={onBookingChange}
               emptyTitle={q ? 'No matches' : emptyCopy[0]}
               emptySub={q ? 'Try a different name, phone number or service.' : emptyCopy[1]}
               onClientClick={b => {
@@ -1038,6 +1111,59 @@ function BookingsPage({ business, clients, go, initialDate }) {
           </>
         )}
       </section>
+      )}
+    </div>
+  );
+}
+
+// Bookings grouped by team member: one card each, in time order
+function BookingsByTeam({ bookings, team, member, onBookingChange, showDates, emptyTitle }) {
+  const [toCancel, setToCancel] = useState(null);
+  const key = n => String(n || '').trim().toLowerCase();
+  // All team members, one member, or (for "__none") only the no-team-member group
+  const groups = team
+    .filter(m => (member === '__none' ? false : !member || key(m.name) === key(member)))
+    .map(m => ({ name: m.name, role: m.role, list: bookings.filter(b => key(b.preferred_barber) === key(m.name)) }));
+  const unassigned = bookings.filter(b => !team.some(m => key(m.name) === key(b.preferred_barber)));
+  if ((!member || member === '__none') && unassigned.length) groups.push({ name: 'No team member chosen', role: '', list: unassigned, none: true });
+  const sorted = list => list.slice().sort((a, b) =>
+    (a.appointment_date || '').localeCompare(b.appointment_date || '') || timeToMinutes(a.appointment_time) - timeToMinutes(b.appointment_time));
+
+  if (!bookings.length) return <section className="card"><EmptyState icon="calendar" title={emptyTitle} sub="Try another date or team member." /></section>;
+  return (
+    <div className="team-board">
+      {groups.map(g => {
+        const active = g.list.filter(b => !isCancelled(b)).length;
+        return (
+          <Card key={g.name} title={g.name} description={`${g.role ? g.role + ' · ' : ''}${active} booking${active === 1 ? '' : 's'}`} flush>
+            {g.list.length === 0 ? (
+              <div className="list-empty">Nothing booked.</div>
+            ) : (
+              <ul className="daybook team-list">
+                {sorted(g.list).map(b => (
+                  <li key={b.id} className={`daybook-row ${isCancelled(b) ? 'is-cancelled' : ''}`}>
+                    <span className="daybook-time recent-when">
+                      {showDates && <span>{fmtDay(b.appointment_date)}</span>}
+                      <span className={showDates ? 'recent-time' : ''}>{fmtTime(b.appointment_time)}</span>
+                    </span>
+                    <div className="daybook-body">
+                      <div className="cell-name recent-name">{b.customer_name || 'Unknown caller'}</div>
+                      <div className="daybook-meta">{fmtServices(b.service_ids) || 'Appointment'}</div>
+                    </div>
+                    <div className="daybook-aside row" style={{ gap: 6 }}>
+                      <StatusBadge status={b.status} />
+                      {isCancellable(b) && (
+                        <button className="btn btn--ghost btn--sm" onClick={() => setToCancel(b)} aria-label={`Cancel ${b.customer_name || 'this'} booking`}>Cancel</button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        );
+      })}
+      {toCancel && <CancelBookingDialog booking={toCancel} onClose={() => setToCancel(null)} onCancelled={onBookingChange} />}
     </div>
   );
 }
@@ -1408,6 +1534,7 @@ function ClientProfilePage({ clientId, setClients, go }) {
 
       <Card title="Booking history" flush>
         <BookingsTable bookings={bookings} showCustomer={false} onDepositAction={onDepositAction}
+          onBookingChange={updated => setBookings(bs => bs.map(b => b.id === updated.id ? updated : b))}
           emptyTitle="No bookings yet" emptySub="This client's appointments will show up here." />
       </Card>
 
