@@ -74,7 +74,7 @@ Sam's Barbershop, Toronto
 ## Demo account (Framar Salon)
 - demo@bimblyai.com (password sign-in), "Framar Salon", Hair Salon, Pro plan, subscription_status 'active', no Stripe. Menu and prices from framarsalon.com (lengths are estimates), 6 made-up stylists, sample bookings/clients/walk-ins with fictional 555-01xx numbers (reminder_sent true so no texts)
 - Sign-in details are locked (server/lockedAccounts.js): no password change in Settings → Account, forgot-password sends nothing, reset links are refused. Email can't be changed from the app for any account. The demo mailbox doesn't receive email
-- scripts/create-demo-account.js: --password '<pw>' (first run / the only way to change the demo password), --reset-data (new sample bookings around the shop's CURRENT hours/menu, keeps dashboard edits, sets Framar categories), --categorize, --reset-shop (details, hours, team, menu back to Framar's), --no-phone. Never buys a second number
+- scripts/create-demo-account.js: --password '<pw>' (first run / the only way to change the demo password), --reset-data (replaces only SAMPLE rows, recognised by fictional +1416/905-555-01xx numbers; real test-call/online/dashboard bookings are kept; seeds around the shop's CURRENT hours/menu, keeps dashboard edits, sets Framar categories), --categorize, --reset-shop (details, hours, team, menu back to Framar's), --no-phone. Never buys a second number
 
 ## Clients (CRM)
 - server/clientService.js: ensureClient(businessId, {name, phone}) adds the customer to `clients` unless one with the same phone digits exists (never overwrites, never throws). Called for phone-call bookings (bookingService.upsertClient), booking page, manual dashboard bookings and walk-ins

@@ -21,7 +21,8 @@
  *   - A 905 Twilio number + Vapi assistant so prospects can call the AI
  *
  * Sample customers use fictional 555-01xx numbers and are marked reminder_sent,
- * so no texts go out for them. Safe to re-run: it never buys a second number.
+ * so no texts go out for them. Re-seeding only replaces rows with those numbers:
+ * real bookings (test calls, booking page, dashboard) are never deleted. Safe to re-run: it never buys a second number.
  */
 
 require('dotenv').config({ quiet: true });
@@ -124,6 +125,10 @@ const BY_ROLE = {
 
 const FIRST = ['Olivia', 'Emma', 'Ava', 'Sophia', 'Mia', 'Isabella', 'Chloe', 'Grace', 'Hannah', 'Leah', 'Nadia', 'Yasmin', 'Mei', 'Ananya', 'Sara', 'Rachel', 'Laura', 'Nicole', 'Julia', 'Carmen', 'Fatima', 'Elena', 'Tara', 'Megan', 'Zoe', 'Liam', 'Noah', 'Ethan', 'Lucas', 'Daniel', 'Ryan', 'Omar', 'Kevin', 'Arjun', 'Matteo', 'David', 'Chris', 'Alex', 'Sam', 'Jordan', 'Victoria', 'Natalie', 'Diana', 'Monica', 'Kayla'];
 const LAST = ['Chen', 'Patel', 'Rossi', 'Nguyen', 'Kim', 'Singh', 'Martin', 'Tremblay', 'Wong', 'Ali', 'Russo', 'Brown', 'Wilson', 'Khan', 'Lopez', 'Park', 'Greco', 'Murphy', 'Cohen', 'Silva', 'Ahmed', 'Fraser', 'Taylor', 'Lam', 'Costa'];
+
+// Sample rows are recognisable: fictional 555-01xx numbers, one named blocked time
+const SAMPLE_PHONE_PATTERN = '+1___55501__'; // SQL LIKE: +1 416|905 555 01xx
+const SAMPLE_BLOCK_NOTE = 'Team education night';
 
 // Deterministic randomness, so re-seeding gives the same book
 let seed = 20261127;
@@ -253,7 +258,7 @@ function makeBlocks(businessId) {
   while (wed.weekday !== 3) wed = wed.plus({ days: 1 });
   return [{
     business_id: businessId, repeat: 'none', start_date: wed.toISODate(), end_date: wed.toISODate(),
-    weekdays: [], start_time: '18:00:00', end_time: '20:00:00', team_member: null, note: 'Team education night',
+    weekdays: [], start_time: '18:00:00', end_time: '20:00:00', team_member: null, note: SAMPLE_BLOCK_NOTE,
   }];
 }
 
@@ -267,10 +272,13 @@ async function must(promise, what) {
 // Uses the shop's CURRENT hours, team and services, so edits made in the dashboard are kept.
 async function seedData(business) {
   const id = business.id;
-  console.log('🧹 Clearing old sample bookings, clients and walk-ins…');
-  for (const table of ['bookings', 'walk_in_queue', 'clients', 'calendar_blocks']) {
-    await must(supabase.from(table).delete().eq('business_id', id), `clear ${table}`);
-  }
+  // Only remove SAMPLE rows: sample customers all have fictional +1416/905-555-01xx numbers.
+  // Real test calls, online and dashboard bookings are kept.
+  console.log('🧹 Clearing old sample bookings, clients and walk-ins (real ones are kept)…');
+  await must(supabase.from('bookings').delete().eq('business_id', id).like('customer_phone', SAMPLE_PHONE_PATTERN), 'clear sample bookings');
+  await must(supabase.from('walk_in_queue').delete().eq('business_id', id).like('customer_phone', SAMPLE_PHONE_PATTERN), 'clear sample walk-ins');
+  await must(supabase.from('clients').delete().eq('business_id', id).like('phone', SAMPLE_PHONE_PATTERN), 'clear sample clients');
+  await must(supabase.from('calendar_blocks').delete().eq('business_id', id).eq('note', SAMPLE_BLOCK_NOTE), 'clear sample blocked time');
   const services = await must(supabase.from('services').select('name, duration_minutes').eq('business_id', id).eq('is_active', true), 'load services');
   const hoursByDay = business.business_hours || SHOP.business_hours;
 
