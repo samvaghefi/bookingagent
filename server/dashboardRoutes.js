@@ -16,7 +16,7 @@ const availability = require('./availabilityService');
 const { createCalendarEvent, deleteCalendarEvent } = require('./calendarService');
 const { sendCustomerSMS, sendCancellationSMS } = require('./notificationService');
 const { maybeScheduleReminder } = require('./reminderService');
-const { phoneKey, phoneVariants, toE164, ensureClient } = require('./clientService');
+const { phoneKey, phoneVariants, toE164, ensureClient, sameName, bookingsByClient, statsByClient } = require('./clientService');
 
 const BASE_URL = process.env.RENDER_EXTERNAL_URL || 'https://bookingagent-gmo2.onrender.com';
 
@@ -616,56 +616,25 @@ router.delete('/api/services/:id', async (req, res) => {
 
 // ── Clients ───────────────────────────────────────────────────────────────────
 
-// Helper: compute per-phone stats from a bookings array.
-// Keyed by phoneKey() so "+16475551234" and "647 555 1234" are the same person.
-function computeClientStats(bookings) {
-  const stats = {};
-  for (const b of bookings) {
-    const phone = phoneKey(b.customer_phone);
-    if (!phone) continue;
-    if (!stats[phone]) {
-      stats[phone] = { visit_count: 0, last_visit: null, services: {}, barbers: {} };
-    }
-    const s = stats[phone];
-    s.visit_count++;
-    if (!s.last_visit || b.appointment_date > s.last_visit) {
-      s.last_visit = b.appointment_date;
-    }
-    const svc = Array.isArray(b.service_ids) ? b.service_ids[0] : null;
-    if (svc) s.services[svc] = (s.services[svc] || 0) + 1;
-    if (b.preferred_barber) s.barbers[b.preferred_barber] = (s.barbers[b.preferred_barber] || 0) + 1;
-  }
-  // Reduce to preferred values
-  const result = {};
-  for (const [phone, s] of Object.entries(stats)) {
-    result[phone] = {
-      visit_count: s.visit_count,
-      last_visit: s.last_visit,
-      preferred_service: Object.keys(s.services).sort((a, b) => s.services[b] - s.services[a])[0] || null,
-      preferred_barber: Object.keys(s.barbers).sort((a, b) => s.barbers[b] - s.barbers[a])[0] || null,
-    };
-  }
-  return result;
-}
-
 // GET /api/clients — list all clients with computed stats
 router.get('/api/clients', async (req, res) => {
   try {
     const [{ data: clients, error: cErr }, { data: bookings, error: bErr }] = await Promise.all([
       supabase.from('clients').select('*').eq('business_id', req.business.id).order('name'),
       fetchAll(() => supabase.from('bookings')
-        .select('customer_phone, appointment_date, service_ids, preferred_barber')
+        .select('customer_name, customer_phone, appointment_date, service_ids, preferred_barber')
         .eq('business_id', req.business.id))
     ]);
 
     if (cErr) throw cErr;
     if (bErr) throw bErr;
 
-    const stats = computeClientStats(bookings || []);
+    // Per client, not per phone: people can share a phone (matched by name then)
+    const stats = statsByClient(clients || [], bookings || []);
 
     const enriched = (clients || []).map(c => ({
       ...c,
-      ...(stats[phoneKey(c.phone)] || { visit_count: 0, last_visit: null, preferred_service: null, preferred_barber: null })
+      ...(stats[c.id] || { visit_count: 0, last_visit: null, preferred_service: null, preferred_barber: null })
     }));
 
     res.json({ clients: enriched });
@@ -686,14 +655,15 @@ router.post('/api/clients', async (req, res) => {
   }
 
   try {
-    const { data: dupes } = await supabase
+    // Same phone is fine for different people; same phone AND name is a duplicate
+    const { data: samePhone } = await supabase
       .from('clients')
-      .select('id')
+      .select('id, name')
       .eq('business_id', req.business.id)
-      .in('phone', phoneVariants(phone))
-      .limit(1);
-    if (dupes && dupes.length) {
-      return res.status(409).json({ error: 'A client with this phone number already exists.' });
+      .in('phone', phoneVariants(phone));
+    const dupe = (samePhone || []).find(c => sameName(c.name, name));
+    if (dupe) {
+      return res.status(409).json({ error: `${dupe.name} is already a client with this phone number.` });
     }
 
     const { data: client, error } = await supabase
@@ -704,7 +674,7 @@ router.post('/api/clients', async (req, res) => {
 
     if (error) {
       if (error.code === '23505') {
-        return res.status(409).json({ error: 'A client with this phone number already exists.' });
+        return res.status(409).json({ error: 'This client already exists with this phone number.' });
       }
       throw error;
     }
@@ -728,20 +698,26 @@ router.get('/api/clients/:id', async (req, res) => {
 
     if (cErr || !client) return res.status(404).json({ error: 'Client not found.' });
 
-    const { data: bookings, error: bErr } = await supabase
-      .from('bookings')
-      .select('*')
-      .eq('business_id', req.business.id)
-      .in('customer_phone', phoneVariants(client.phone))
-      .order('appointment_date', { ascending: false })
-      .order('appointment_time', { ascending: false });
+    const [{ data: phoneBookings, error: bErr }, { data: samePhone }] = await Promise.all([
+      supabase
+        .from('bookings')
+        .select('*')
+        .eq('business_id', req.business.id)
+        .in('customer_phone', phoneVariants(client.phone))
+        .order('appointment_date', { ascending: false })
+        .order('appointment_time', { ascending: false }),
+      supabase.from('clients').select('id, name, phone, created_at').eq('business_id', req.business.id).in('phone', phoneVariants(client.phone)),
+    ]);
 
     if (bErr) throw bErr;
 
-    const stats = computeClientStats(bookings || []);
-    const enriched = { ...client, ...(stats[phoneKey(client.phone)] || { visit_count: 0, last_visit: null, preferred_service: null, preferred_barber: null }) };
+    // Only this client's bookings when others share the phone
+    const people = (samePhone && samePhone.length) ? samePhone : [client];
+    const bookings = bookingsByClient(people, phoneBookings || []).get(client.id) || [];
+    const stats = statsByClient(people, phoneBookings || []);
+    const enriched = { ...client, ...(stats[client.id] || { visit_count: 0, last_visit: null, preferred_service: null, preferred_barber: null }) };
 
-    res.json({ client: enriched, bookings: bookings || [] });
+    res.json({ client: enriched, bookings });
   } catch (err) {
     console.error('GET /api/clients/:id error:', err.message);
     res.status(500).json({ error: err.message });

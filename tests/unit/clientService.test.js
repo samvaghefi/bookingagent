@@ -39,7 +39,7 @@ test('ensureClient adds a new customer once, stored as +1XXXXXXXXXX', async () =
 });
 
 test('ensureClient finds an existing client saved in another format and leaves it alone', async () => {
-  rows = [{ id: 'c1', phone: '6472397654' }];
+  rows = [{ id: 'c1', name: 'Alice James', phone: '6472397654' }];
   const { ensureClient } = load();
   const c = await ensureClient('biz', { name: 'Alice J', phone: '+16472397654' });
   expect(c.id).toBe('c1');
@@ -52,4 +52,61 @@ test('ensureClient skips customers without a usable name or phone', async () => 
   await ensureClient('biz', { name: '', phone: '6475551234' });
   await ensureClient('biz', { name: 'Bo', phone: '' });
   expect(inserted).toHaveLength(0);
+});
+
+// Real case: a test caller booked as "Sam Daniels", then as "Sam Smith" from the same
+// phone. One phone, two people: Sam Smith must get their own client.
+test('ensureClient adds a different person who shares a phone', async () => {
+  rows = [{ id: 'c1', name: 'Sam Daniels', phone: '+16472937171' }];
+  const { ensureClient } = load();
+  await ensureClient('biz', { name: 'Sam Smith', phone: '+16472937171' });
+  expect(inserted).toEqual([{ business_id: 'biz', name: 'Sam Smith', phone: '+16472937171' }]);
+});
+
+test('ensureClient reuses the client when the name is the same person', async () => {
+  rows = [{ id: 'c1', name: 'Sam Smith', phone: '+16472937171' }];
+  const { ensureClient } = load();
+  for (const name of ['sam smith', 'Sam', 'Sam S']) {
+    const c = await ensureClient('biz', { name, phone: '647-293-7171' });
+    expect(c.id).toBe('c1');
+  }
+  expect(inserted).toHaveLength(0);
+});
+
+describe('sameName', () => {
+  const { sameName } = load();
+  test.each([
+    ['Sam Smith', 'Sam Smith', true], ['Sam', 'Sam Smith', true], ['Sam Daniel', 'Sam Daniels', true],
+    ['Alice J', 'Alice James', true], ['Sam Smith', 'Sam Daniels', false], ['Smith', 'Sam Smith', false],
+    ['Jo', 'John', false], ['', 'Sam', false],
+  ])('%s / %s → %s', (a, b, expected) => expect(sameName(a, b)).toBe(expected));
+});
+
+describe('bookings and stats per client when a phone is shared', () => {
+  const { bookingsByClient, statsByClient } = load();
+  const clients = [
+    { id: 'daniels', name: 'Sam Daniels', phone: '+16472937171', created_at: '2026-11-27T17:38:30Z' },
+    { id: 'smith', name: 'Sam Smith', phone: '+16472937171', created_at: '2026-11-27T19:00:00Z' },
+    { id: 'ana', name: 'Ana Lee', phone: '+14165550100', created_at: '2026-01-01T00:00:00Z' },
+  ];
+  const bookings = [
+    { customer_name: 'Sam Daniels', customer_phone: '6472937171', appointment_date: '2026-11-28', service_ids: ["Men's Cut"] },
+    { customer_name: 'Sam Smith', customer_phone: '+16472937171', appointment_date: '2026-12-01', service_ids: ['Colour'], preferred_barber: 'Priya Shah' },
+    { customer_name: 'Sam Smith', customer_phone: '+16472937171', appointment_date: '2026-12-03', service_ids: ['Colour'] },
+    { customer_name: 'Someone Else', customer_phone: '+16472937171', appointment_date: '2026-12-05', service_ids: ['Cut'] },
+    { customer_name: 'Ana', customer_phone: '416 555 0100', appointment_date: '2026-11-01', service_ids: ['Cut'] },
+  ];
+
+  test('each booking goes to the client with that phone and name; unknown names to the first client', () => {
+    const map = bookingsByClient(clients, bookings);
+    expect(map.get('smith').map(b => b.appointment_date)).toEqual(['2026-12-01', '2026-12-03']);
+    expect(map.get('daniels').map(b => b.appointment_date)).toEqual(['2026-11-28', '2026-12-05']);
+    expect(map.get('ana')).toHaveLength(1); // only client on that phone: name doesn't matter
+  });
+
+  test('stats are per client', () => {
+    const stats = statsByClient(clients, bookings);
+    expect(stats.smith).toEqual({ visit_count: 2, last_visit: '2026-12-03', preferred_service: 'Colour', preferred_barber: 'Priya Shah' });
+    expect(stats.daniels.visit_count).toBe(2);
+  });
 });

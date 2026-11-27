@@ -7,7 +7,7 @@
 
 require('dotenv').config();
 const { createClient } = require('@supabase/supabase-js');
-const { phoneKey, ensureClient } = require('../server/clientService');
+const { phoneKey, ensureClient, sameName } = require('../server/clientService');
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
 const args = process.argv.slice(2);
@@ -24,22 +24,28 @@ async function all(table, columns) {
 
 (async () => {
   const [clients, bookings, walkIns, businesses] = await Promise.all([
-    all('clients', 'business_id, phone'),
+    all('clients', 'business_id, phone, name'),
     all('bookings', 'business_id, customer_name, customer_phone, created_at'),
     all('walk_in_queue', 'business_id, customer_name, customer_phone, created_at').catch(() => []),
     supabase.from('businesses').select('id, name').then(r => r.data || []),
   ]);
   const shopName = Object.fromEntries(businesses.map(b => [b.id, b.name]));
-  const known = new Set(clients.map(c => `${c.business_id}|${phoneKey(c.phone)}`));
 
-  // Most recent name wins for each person
-  const people = new Map();
+  // A customer is known if a client has the same phone AND the same name
+  // (several people can share a phone). The first time we see a person wins.
+  const known = clients.map(c => ({ key: `${c.business_id}|${phoneKey(c.phone)}`, name: c.name }));
+  const isKnown = r => known.some(k => k.key === `${r.business_id}|${phoneKey(r.customer_phone)}` && sameName(k.name, r.customer_name));
+
+  const missing = [];
   [...bookings, ...walkIns]
     .filter(r => r.customer_name && phoneKey(r.customer_phone).length >= 7)
     .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
-    .forEach(r => people.set(`${r.business_id}|${phoneKey(r.customer_phone)}`, r));
+    .forEach(r => {
+      if (isKnown(r)) return;
+      known.push({ key: `${r.business_id}|${phoneKey(r.customer_phone)}`, name: r.customer_name });
+      missing.push(r);
+    });
 
-  const missing = [...people.entries()].filter(([k]) => !known.has(k)).map(([, r]) => r);
   console.log(`${missing.length} customer(s) not in the client list yet${dryRun ? ' (dry run, nothing saved)' : ''}:`);
   for (const r of missing) {
     console.log(`  ${shopName[r.business_id] || r.business_id}: ${r.customer_name} ${r.customer_phone}`);

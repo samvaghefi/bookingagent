@@ -1,6 +1,6 @@
 'use strict';
 
-const { phoneKey } = require('./clientService');
+const { phoneKey, statsByClient } = require('./clientService');
 const { fetchAll } = require('./fetchAll');
 const express = require('express');
 const { createClient } = require('@supabase/supabase-js');
@@ -93,37 +93,24 @@ router.get('/api/export/clients', authMiddleware, requireExportPlan, async (req,
     const [{ data: clients }, { data: bookings }] = await Promise.all([
       supabase.from('clients').select('*').eq('business_id', req.business.id).order('name'),
       fetchAll(() => supabase.from('bookings')
-        .select('customer_phone, appointment_date, service_ids, preferred_barber')
+        .select('customer_name, customer_phone, appointment_date, service_ids, preferred_barber')
         .eq('business_id', req.business.id)),
     ]);
 
-    // Compute per-phone stats from bookings
-    const stats = {};
-    for (const b of (bookings || [])) {
-      const phone = phoneKey(b.customer_phone);
-      if (!phone) continue;
-      if (!stats[phone]) stats[phone] = { visits: 0, lastVisit: null, services: {}, barbers: {} };
-      const s = stats[phone];
-      s.visits++;
-      if (!s.lastVisit || b.appointment_date > s.lastVisit) s.lastVisit = b.appointment_date;
-      const svc = Array.isArray(b.service_ids) ? b.service_ids[0] : null;
-      if (svc) s.services[svc] = (s.services[svc] || 0) + 1;
-      if (b.preferred_barber) s.barbers[b.preferred_barber] = (s.barbers[b.preferred_barber] || 0) + 1;
-    }
+    // Per client (people can share a phone; matched by name then)
+    const stats = statsByClient(clients || [], bookings || []);
 
     const headers = ['Name', 'Phone', 'Total Visits', 'Last Visit', 'Preferred Service', 'Preferred Team Member', 'Tags', 'Notes', 'Created At'];
 
     const rows = (clients || []).map(c => {
-      const s = stats[phoneKey(c.phone)] || { visits: 0, lastVisit: null, services: {}, barbers: {} };
-      const preferredService = Object.keys(s.services).sort((a, b) => s.services[b] - s.services[a])[0] || '';
-      const preferredBarber  = Object.keys(s.barbers).sort((a, b) => s.barbers[b] - s.barbers[a])[0] || '';
+      const s = stats[c.id] || { visit_count: 0, last_visit: null, preferred_service: null, preferred_barber: null };
       return [
         c.name || '',
         c.phone || '',
-        String(s.visits),
-        s.lastVisit || '',
-        preferredService,
-        preferredBarber,
+        String(s.visit_count),
+        s.last_visit || '',
+        s.preferred_service || '',
+        s.preferred_barber || '',
         Array.isArray(c.tags) ? c.tags.join(';') : (c.tags || ''),
         c.notes || '',
         c.created_at ? c.created_at.slice(0, 10) : '',

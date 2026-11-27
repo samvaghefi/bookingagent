@@ -77,9 +77,10 @@ Sam's Barbershop, Toronto
 - scripts/create-demo-account.js: --password '<pw>' (first run / the only way to change the demo password), --reset-data (replaces only SAMPLE rows, recognised by fictional +1416/905-555-01xx numbers; real test-call/online/dashboard bookings are kept; seeds around the shop's CURRENT hours/menu, keeps dashboard edits, sets Framar categories), --categorize, --reset-shop (details, hours, team, menu back to Framar's), --no-phone. Never buys a second number
 
 ## Clients (CRM)
-- server/clientService.js: ensureClient(businessId, {name, phone}) adds the customer to `clients` unless one with the same phone digits exists (never overwrites, never throws). Called for phone-call bookings (bookingService.upsertClient), booking page, manual dashboard bookings and walk-ins
+- Several people can share a phone (parent and kids, couples): a client is phone AND name. DB: unique (business_id, phone, lower(btrim(name))) (scripts/migrations/clients-unique-phone-and-name.sql; the old unique (business_id, phone) was dropped). sameName(): equal, shorter name contained ("Sam" = "Sam Smith"), initials and word prefixes ("Alice J" = "Alice James", "Daniel" = "Daniels"); "Sam Smith" ≠ "Sam Daniels"
+- server/clientService.js: ensureClient(businessId, {name, phone}) adds the customer to `clients` unless a client with the same phone digits AND the same name exists (never overwrites, never throws). Called for phone-call bookings (bookingService.upsertClient), booking page, manual dashboard bookings and walk-ins
 - Phones come in many formats (+16475551234, 16475551234, 6475551234, typed). Always match with phoneKey()/phoneVariants(), never raw string equality. New clients/manual bookings store toE164() (+1XXXXXXXXXX)
-- Client stats (/api/clients, export) are keyed by phoneKey; client history queries bookings with .in('customer_phone', phoneVariants(phone))
+- Client stats (/api/clients, /api/clients/:id, export) come from statsByClient()/bookingsByClient(): bookings matched by phone; when several clients share the phone, by name (unknown names → the earliest client). Client history: bookings for phoneVariants(phone), then only this client's share
 - Backfill past customers: node scripts/backfill-clients.js [--dry-run] [--business <id>]
 
 ## Database Tables
