@@ -397,7 +397,7 @@ async function generateResearchReport() {
     console.log('Generating PDF via Puppeteer...');
     const puppeteer = require('puppeteer');
     const browser = await puppeteer.launch({
-      headless: 'new',
+      headless: true,
       args: ['--no-sandbox', '--disable-setuid-sandbox'],
     });
     const page = await browser.newPage();

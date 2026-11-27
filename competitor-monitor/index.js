@@ -438,7 +438,7 @@ async function generatePdf(html, outputPath) {
   // Lazy-require puppeteer so missing package doesn't crash non-PDF runs
   const puppeteer = require('puppeteer');
   const browser = await puppeteer.launch({
-    headless: 'new',
+    headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox'],
   });
   const page = await browser.newPage();

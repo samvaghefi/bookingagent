@@ -230,8 +230,7 @@ After EVERY change:
 Pushing to main auto-deploys to Render.
 
 ## Next Priorities
-1. Verify hello@bimblyai.com as a verified sender in SendGrid
-3. Set STRIPE_WEBHOOK_SECRET in Render after creating the webhook endpoint in Stripe Dashboard
+1. Set STRIPE_WEBHOOK_SECRET in Render after creating the webhook endpoint in Stripe Dashboard
 
 ## Known Issues
 - Preferred barber sometimes not captured correctly
