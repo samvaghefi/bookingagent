@@ -77,10 +77,63 @@ const SERVICE_TOOL = {
   server: { url: WEBHOOK_URL },
 };
 
+// ── saveCallerDetails tool ────────────────────────────────────────────────────
+// The model often calls bookAppointment with no arguments. One-field tool calls
+// arrive fine, so the assistant saves the caller's name the moment it hears it;
+// the server (callMemory) fills it into the booking if the booking call is empty.
+const CALLER_TOOL = {
+  type: 'function',
+  function: {
+    name: 'saveCallerDetails',
+    description: "Save the caller's name as soon as they tell you it (before anything else). Call it again if you learn their phone number or a note for the appointment.",
+    parameters: {
+      type: 'object',
+      properties: {
+        customerName: { type: 'string', description: "The caller's name, as they said it (first and last name if given)." },
+        customerPhone: { type: 'string', description: 'Optional. Their phone number, if they gave one.' },
+        specialRequests: { type: 'string', description: 'Optional. A note for the appointment, e.g. "low fade".' },
+      },
+      required: ['customerName'],
+    },
+  },
+  server: { url: WEBHOOK_URL },
+};
+
+// ── bookAppointment tool (made by code) ───────────────────────────────────────
+// Replaces the tool first made by hand in the Vapi dashboard (LEGACY_BOOKING_TOOL_ID),
+// which arrived empty on most calls. Same name, so the webhook doesn't change.
+const LEGACY_BOOKING_TOOL_ID = '97f86d72-3fc7-44bd-82f1-9b76b270023e';
+const BOOKING_TOOL = {
+  type: 'function',
+  function: {
+    name: 'bookAppointment',
+    description: 'Book the appointment. Only after checkAvailability said the time is open and you have the caller\'s name and phone number. Fill in every field you know.',
+    parameters: {
+      type: 'object',
+      properties: {
+        customerName: { type: 'string', description: "The caller's full name." },
+        customerPhone: { type: 'string', description: "The caller's phone number." },
+        service: { type: 'string', description: 'The exact service name from lookupService. Several services in one visit: join the names with " + ".' },
+        appointmentDate: { type: 'string', description: 'Date as YYYY-MM-DD.' },
+        appointmentTime: { type: 'string', description: 'Start time as HH:MM, 24-hour.' },
+        preferredBarber: { type: 'string', description: 'The team member the caller chose; empty for no preference.' },
+        specialRequests: { type: 'string', description: 'Notes for the appointment, or "none".' },
+        callbackNumber: { type: 'string', description: 'Best number to reach them, if different from customerPhone.' },
+        isNewCustomer: { type: 'boolean', description: 'True if this is their first visit.' },
+        serviceCount: { type: 'number', description: 'Number of services in this visit (1 if just one).' },
+      },
+      required: ['customerName', 'customerPhone', 'service', 'appointmentDate', 'appointmentTime'],
+    },
+  },
+  server: { url: WEBHOOK_URL },
+};
+
 // Tool ids by name, found once (or created) in Vapi
 const toolIds = {
   [AVAILABILITY_TOOL_NAME]: process.env.VAPI_AVAILABILITY_TOOL_ID || null,
   [SERVICE_TOOL_NAME]: process.env.VAPI_SERVICE_TOOL_ID || null,
+  saveCallerDetails: process.env.VAPI_CALLER_TOOL_ID || null,
+  bookAppointment: process.env.VAPI_BOOKING_TOOL_ID || null,
 };
 
 async function ensureTool(def) {
@@ -88,7 +141,8 @@ async function ensureTool(def) {
   if (toolIds[name]) return toolIds[name];
   try {
     const list = await axios.get(`${VAPI_BASE}/tool?limit=100`, { headers: vapiHeaders(), timeout: 15000 });
-    const existing = (list.data || []).find(t => t.function && t.function.name === name);
+    // (never pick up the old hand-made bookAppointment tool)
+    const existing = (list.data || []).find(t => t.function && t.function.name === name && t.id !== LEGACY_BOOKING_TOOL_ID);
     if (existing) {
       toolIds[name] = existing.id;
       return existing.id;
@@ -104,11 +158,15 @@ async function ensureTool(def) {
 
 const ensureAvailabilityTool = () => ensureTool(AVAILABILITY_TOOL);
 const ensureServiceTool = () => ensureTool(SERVICE_TOOL);
+const ensureCallerTool = () => ensureTool(CALLER_TOOL);
+const ensureBookingTool = () => ensureTool(BOOKING_TOOL);
 
-// Model config with the call tools (checkAvailability, lookupService) attached; keeps existing tools
+// Model config with the call tools attached: checkAvailability, lookupService,
+// saveCallerDetails and the code-made bookAppointment (replacing the old one).
+// Keeps any other tools the assistant has.
 async function withCallTools(model) {
-  const wanted = [await ensureAvailabilityTool(), await ensureServiceTool()];
-  const current = Array.isArray(model && model.toolIds) ? model.toolIds : [];
+  const wanted = [await ensureAvailabilityTool(), await ensureServiceTool(), await ensureCallerTool(), await ensureBookingTool()];
+  const current = (Array.isArray(model && model.toolIds) ? model.toolIds : []).filter(id => id !== LEGACY_BOOKING_TOOL_ID);
   return { ...(model || {}), toolIds: [...current, ...wanted.filter(id => !current.includes(id))] };
 }
 
@@ -410,31 +468,14 @@ async function rebuildAndPatchVapiPrompt(business, services) {
 
 // ── Keep tool definitions current ─────────────────────────────────────────────
 // ensureTool() only creates missing tools. This also updates existing ones, so
-// description changes in code reach Vapi. bookAppointment was made in the Vapi
-// dashboard; only its field descriptions are updated here.
-const BOOKING_TOOL_ID = process.env.VAPI_BOOKING_TOOL_ID || '97f86d72-3fc7-44bd-82f1-9b76b270023e';
-const BOOKING_FIELD_DESCRIPTIONS = {
-  service: 'The exact service name from lookupService. Several services in one visit: join the names with " + ".',
-  serviceCount: 'Number of services in this visit (1 if just one)',
-  preferredBarber: 'The team member the caller chose, or leave empty for no preference',
-};
-
+// description changes in code reach Vapi.
 async function syncToolDefinitions() {
-  for (const def of [AVAILABILITY_TOOL, SERVICE_TOOL]) {
+  for (const def of [AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL]) {
     const id = await ensureTool(def);
     await axios.patch(`${VAPI_BASE}/tool/${id}`, { function: def.function, server: def.server, ...(def.messages ? { messages: def.messages } : {}) },
       { headers: vapiHeaders(), timeout: 15000 }).catch(err => { throw new Error(vapiError(err)); });
   }
-  const { data: booking } = await axios.get(`${VAPI_BASE}/tool/${BOOKING_TOOL_ID}`, { headers: vapiHeaders(), timeout: 15000 })
-    .catch(err => { throw new Error(vapiError(err)); });
-  const fn = booking.function;
-  const properties = { ...fn.parameters.properties };
-  for (const [key, description] of Object.entries(BOOKING_FIELD_DESCRIPTIONS)) {
-    if (properties[key]) properties[key] = { ...properties[key], description };
-  }
-  await axios.patch(`${VAPI_BASE}/tool/${BOOKING_TOOL_ID}`, { function: { ...fn, parameters: { ...fn.parameters, properties } } },
-    { headers: vapiHeaders(), timeout: 15000 }).catch(err => { throw new Error(vapiError(err)); });
   console.log('Vapi tool definitions updated');
 }
 
-module.exports = { createVapiAssistant, updateVapiAssistant, deleteVapiAssistant, buildSystemPrompt, rebuildAndPatchVapiPrompt, ensureAvailabilityTool, ensureServiceTool, syncToolDefinitions, attachPhoneNumber, greetingFor, AVAILABILITY_TOOL, SERVICE_TOOL };
+module.exports = { createVapiAssistant, updateVapiAssistant, deleteVapiAssistant, buildSystemPrompt, rebuildAndPatchVapiPrompt, ensureAvailabilityTool, ensureServiceTool, syncToolDefinitions, attachPhoneNumber, greetingFor, AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL, LEGACY_BOOKING_TOOL_ID };

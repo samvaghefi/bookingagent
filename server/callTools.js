@@ -174,7 +174,7 @@ function incompleteBookingMessage(bookingData, known = null) {
   let reply = `NOT BOOKED. The booking was not saved because these were missing: ${missing.join(', ')}. `;
   if (known && Object.keys(known).length) {
     const template = {
-      customerName: bookingData.name || "<the caller's name>",
+      customerName: bookingData.name || known.name || "<the caller's name>",
       customerPhone: bookingData.customerPhone || known.customerPhone || '<their phone number>',
       callbackNumber: bookingData.customerPhone || known.customerPhone || '<their phone number>',
       service: bookingData.service || known.service || '<the exact service name>',
@@ -192,12 +192,20 @@ function incompleteBookingMessage(bookingData, known = null) {
 
 /**
  * Fill missing booking fields from the call so far (mutates bookingData):
- * the caller's own number, and the date/time/service/team member that
+ * the name and note from saveCallerDetails, the caller's own number, and the date/time/service/team member that
  * checkAvailability last said were free. Explicit arguments always win.
  * Returns what is known, for the retry reply.
  */
-function fillFromCall(bookingData, slot, callerNumber) {
+function fillFromCall(bookingData, slot, callerNumber, caller = {}) {
   const known = {};
+  if (caller.name) {
+    known.name = caller.name;
+    if (!bookingData.name) bookingData.name = caller.name;
+  }
+  if (caller.specialRequests && (!bookingData.specialRequests || /^none$/i.test(String(bookingData.specialRequests).trim()))) {
+    bookingData.specialRequests = caller.specialRequests;
+  }
+  if (caller.phone && !callerNumber) callerNumber = caller.phone;
   if (callerNumber) {
     known.customerPhone = callerNumber;
     if (!bookingData.customerPhone) bookingData.customerPhone = callerNumber;

@@ -21,7 +21,7 @@ const { sendCustomerSMS, sendOwnerEmail, sendWelcomeEmail, sendInternalSignupNot
 const { sendDueReminders, maybeScheduleReminder } = require('./reminderService');
 const { getAuthUrl, getTokensFromCode, createCalendarEvent, getPrimaryCalendarEmail } = require('./calendarService');
 const { handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, fillFromCall } = require('./callTools');
-const { rememberAvailable, confirmedSlot, countFailedBooking } = require('./callMemory');
+const { rememberAvailable, confirmedSlot, rememberCaller, callerDetails, countFailedBooking } = require('./callMemory');
 const stripe = require('stripe')(
   process.env.TEST_MODE === 'true'
     ? process.env.STRIPE_TEST_SECRET_KEY
@@ -402,6 +402,14 @@ app.post('/webhook/booking', async (req, res) => {
         results.push({ toolCallId: tc.id, result });
       }
 
+      // saveCallerDetails: remember the caller's name (and phone / note) for this call
+      for (const tc of toolCalls.filter(t => t.function?.name === 'saveCallerDetails')) {
+        const args = parseArgs(tc);
+        rememberCaller(callId, args);
+        console.log('👤 saveCallerDetails', JSON.stringify(args));
+        results.push({ toolCallId: tc.id, result: args.customerName ? `Saved: ${args.customerName}. Carry on with the booking.` : 'No name was given. Ask the caller for their name, then call saveCallerDetails again.' });
+      }
+
       // lookupService: is a service offered, and its price and length (in words)
       for (const tc of toolCalls.filter(t => t.function?.name === 'lookupService')) {
         const args = parseArgs(tc);
@@ -427,7 +435,7 @@ app.post('/webhook/booking', async (req, res) => {
 
       // The model sometimes calls bookAppointment with no (or some) arguments and then
       // repeats the empty call. Fill gaps from what this call already confirmed.
-      const known = fillFromCall(bookingData, confirmedSlot(callId), phoneNumber);
+      const known = fillFromCall(bookingData, confirmedSlot(callId), phoneNumber, callerDetails(callId));
 
       // Never save an incomplete booking
       let incomplete = incompleteBookingMessage(bookingData, known);
