@@ -370,3 +370,49 @@ describe('password rules on reset', () => {
     expect(res.body.error).toMatch(/capital letter/);
   });
 });
+
+// ── Demo account: sign-in details are locked ─────────────────────────────────
+
+describe('locked demo account (demo@bimblyai.com)', () => {
+  const DEMO = { ...BUSINESS, id: 'biz-demo', email: 'demo@bimblyai.com' };
+
+  test('forgot-password sends no email but answers the same as usual', async () => {
+    const { app, sgSend } = buildApp({ business: DEMO });
+    const res = await request(app).post('/auth/forgot-password').send({ email: 'Demo@BimblyAI.com' });
+    expect(res.status).toBe(200);
+    expect(res.body.message).toMatch(/If that email exists/);
+    expect(sgSend).not.toHaveBeenCalled();
+  });
+
+  test('reset-password refuses a token for the demo account', async () => {
+    const { app } = buildApp({ business: DEMO });
+    const token = jwt.sign({ email: 'demo@bimblyai.com', purpose: 'password-reset' }, JWT_SECRET, { expiresIn: '1h' });
+    const res = await request(app).post('/auth/reset-password').send({ token, password: 'NewSecure99!' });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toMatch(/demo account/);
+  });
+
+  test('change-password is refused, even with the right current password', async () => {
+    jest.resetModules();
+    const update = jest.fn(() => ({ eq: () => Promise.resolve({ error: null }) }));
+    jest.doMock('@supabase/supabase-js', () => ({
+      createClient: () => ({ from: () => ({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: DEMO, error: null }) }) }), update }) }),
+    }));
+    jest.doMock('@sendgrid/mail', () => ({ setApiKey: jest.fn(), send: jest.fn() }));
+    jest.doMock('googleapis', () => ({ google: { auth: { OAuth2: jest.fn() }, oauth2: jest.fn() } }));
+    jest.doMock('../../server/authMiddleware', () => (req, res, next) => { req.business = DEMO; next(); });
+    const app = express();
+    app.use(express.json());
+    app.use(require('../../server/dashboardRoutes'));
+    const res = await request(app).post('/api/auth/change-password')
+      .send({ currentPassword: PASSWORD, newPassword: 'NewSecure99!', confirmPassword: 'NewSecure99!' });
+    expect(res.status).toBe(403);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  test('other accounts are not locked', () => {
+    const { isLockedAccount } = require('../../server/lockedAccounts');
+    expect(isLockedAccount('sam@example.com')).toBe(false);
+    expect(isLockedAccount(' DEMO@bimblyai.com ')).toBe(true);
+  });
+});

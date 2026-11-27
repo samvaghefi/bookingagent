@@ -2,6 +2,7 @@ const express = require('express');
 const { google } = require('googleapis');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
+const { isLockedAccount, LOCKED_MESSAGE } = require('./lockedAccounts');
 const { passwordError, normalizeEmail } = require('./signupValidation');
 const { authHead, LOGO } = require('./authPageStyles');
 const crypto = require('crypto');
@@ -445,8 +446,8 @@ router.post('/auth/forgot-password', async (req, res) => {
       .eq('email', email)
       .single();
 
-    // Always return 200 to avoid email enumeration
-    if (!business) {
+    // Always return 200 to avoid email enumeration (locked demo accounts never get a reset link)
+    if (!business || isLockedAccount(business.email)) {
       return res.json({ message: 'If that email exists, a reset link has been sent' });
     }
 
@@ -585,6 +586,10 @@ router.post('/auth/reset-password', async (req, res) => {
 
   if (decoded.purpose !== 'password-reset') {
     return res.status(400).json({ error: 'Invalid reset token' });
+  }
+
+  if (isLockedAccount(decoded.email)) {
+    return res.status(403).json({ error: LOCKED_MESSAGE });
   }
 
   const pwErr = passwordError(password);

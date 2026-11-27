@@ -2448,7 +2448,13 @@ function AccountSettings({ business, onSaved, go }) {
         )}
       </Card>
 
-      <ChangePasswordCard email={business.email} />
+      {business.account_locked ? (
+        <Card title="Password" description={<>Signed in as <strong>{business.email}</strong>.</>}>
+          <Notice>This is a demo account, so its email and password can't be changed.</Notice>
+        </Card>
+      ) : (
+        <ChangePasswordCard email={business.email} />
+      )}
     </>
   );
 }

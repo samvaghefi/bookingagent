@@ -7,6 +7,7 @@ const QRCode = require('qrcode');
 const queueService = require('./queueService');
 const { rebuildAndPatchVapiPrompt } = require('./vapiService');
 const { fetchAll } = require('./fetchAll');
+const { isLockedAccount, LOCKED_MESSAGE } = require('./lockedAccounts');
 const bcrypt = require('bcryptjs');
 const { DateTime } = require('luxon');
 const { passwordError } = require('./signupValidation');
@@ -51,7 +52,7 @@ router.get('/api/business', async (req, res) => {
     if (error) throw error;
     // Normalise team_members: merge from barbers if team_members is empty, add role field if missing
     const teamMembers = normalizeTeamMembers(business.team_members || business.barbers);
-    res.json({ business: { ...business, team_members: teamMembers, barbers: teamMembers } });
+    res.json({ business: { ...business, team_members: teamMembers, barbers: teamMembers, account_locked: isLockedAccount(business.email) } });
   } catch (err) {
     console.error('GET /api/business error:', err.message);
     res.status(500).json({ error: err.message });
@@ -1129,6 +1130,9 @@ router.post('/api/queue/:id/remove', async (req, res) => {
 // POST /api/auth/change-password — change password for authenticated user
 router.post('/api/auth/change-password', async (req, res) => {
   const { currentPassword, newPassword, confirmPassword } = req.body;
+  if (isLockedAccount(req.business.email)) {
+    return res.status(403).json({ error: LOCKED_MESSAGE });
+  }
 
   if (!currentPassword || !newPassword || !confirmPassword) {
     return res.status(400).json({ error: 'currentPassword, newPassword, and confirmPassword are required' });
