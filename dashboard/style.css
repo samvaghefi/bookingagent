@@ -122,6 +122,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .page-content { padding: 28px var(--pad) 56px; display: flex; flex-direction: column; gap: 24px; max-width: 1240px; width: 100%; }
 .page-narrow { max-width: 880px; }
+.page-wide { max-width: 1760px; }
 
 /* ── Buttons (one system) ─────────────────────────────────────────────────── */
 .btn {
@@ -340,12 +341,26 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .menu-divider { height: 1px; margin: 6px 4px; background: var(--rule-soft); }
 .data-table .col-actions { width: 1%; }
 .booking-actions { display: inline-flex; gap: 4px; justify-content: flex-end; flex-wrap: nowrap; }
-.team-list .daybook-aside { padding-right: 12px; }
-.team-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px; align-items: start; }
-.team-list .daybook-row { grid-template-columns: 100px minmax(0, 1fr) auto; }
-.team-row-meta { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 2px; }
-.team-row-meta .daybook-meta { min-width: 0; }
-.data-table .col-service { min-width: 200px; max-width: 280px; }
+.team-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 16px; align-items: start; }
+.team-list { list-style: none; margin: 0; padding: 0; }
+.team-row {
+  display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; align-items: center; gap: 14px;
+  padding: 12px 16px 12px 20px; border-bottom: 1px solid var(--rule-soft);
+}
+.team-row:last-child { border-bottom: 0; }
+.team-row-when { display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.team-row-day { font-size: 13px; color: var(--graphite-2); }
+.team-row-time { font-family: var(--f-display); font-weight: 700; font-size: 15px; color: var(--graphite); }
+.team-row-body { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.team-row-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.team-row-name { font-weight: 700; color: var(--graphite); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.team-row-top .badge { flex: none; }
+.team-row-service { font-size: 14px; color: var(--graphite-2); line-height: 1.35; }
+li.team-row.is-cancelled > :not(.team-row-actions) { opacity: 0.55; }
+li.team-row.is-cancelled .team-row-name { text-decoration: line-through; }
+.status-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.status-by { font-size: 12.5px; color: var(--graphite-2); white-space: nowrap; }
+.data-table .col-service { min-width: 180px; max-width: 280px; }
 .booking-cards { display: none; list-style: none; margin: 0; padding: 0; }
 .booking-card { padding: 14px 16px; border-bottom: 1px solid var(--rule-soft); display: flex; flex-direction: column; gap: 4px; }
 .booking-card:last-child { border-bottom: 0; }
@@ -357,8 +372,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .booking-card-actions { margin-left: auto; }
 li.booking-card.is-cancelled > :not(.booking-card-foot) { opacity: 0.55; }
 .filter-bar .segment { display: inline-flex; align-items: center; }
-.team-list .daybook-row { min-height: 54px; }
-tr.is-cancelled > td:not(.col-actions), li.is-cancelled > :not(.daybook-aside), li.is-cancelled .daybook-aside .badge { opacity: 0.55; }
+tr.is-cancelled > td:not(.col-actions), li.daybook-row.is-cancelled > :not(.daybook-aside) { opacity: 0.55; }
 .is-cancelled .cell-name, .is-cancelled .daybook-name, .is-cancelled .recent-name { text-decoration: line-through; }
 .select--sm { height: var(--control-h-sm); width: auto; min-width: 200px; }
 .date-nav { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
@@ -679,10 +693,11 @@ tr.is-cancelled > td:not(.col-actions), li.is-cancelled > :not(.daybook-aside), 
 
 /* Team view on phones: keep the booking buttons, on their own line */
 @media (max-width: 768px) {
-  .team-list .daybook-aside { display: flex; grid-column: 1 / -1; padding: 0 16px 10px; flex-wrap: wrap; }
 }
 
 @media (max-width: 768px) {
+  .filter-group { min-width: 0; width: 100%; }
+  .filter-bar .segmented { flex-wrap: wrap; max-width: 100%; }
   .filter-end { margin-left: 0; }
   .filter-bar .search { max-width: none; flex-basis: 100%; }
 }
@@ -692,6 +707,6 @@ tr.is-cancelled > td:not(.col-actions), li.is-cancelled > :not(.daybook-aside), 
   .table-wrap--bookings .data-table { display: none; }
   .booking-cards { display: block; }
   .team-board { grid-template-columns: 1fr; }
-  .team-list .daybook-row { grid-template-columns: 92px minmax(0, 1fr); }
-  .team-list .daybook-aside { grid-column: 2; padding: 0 16px 10px; }
+  .team-row { grid-template-columns: 84px minmax(0, 1fr); padding-left: 16px; }
+  .team-row-actions { grid-column: 2; }
 }

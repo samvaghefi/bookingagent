@@ -695,7 +695,6 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
             <th>Service</th>
             <th>Team member</th>
             <th>Status</th>
-            <th>Booked by</th>
             {showDeposits && <th className="col-actions">Deposit</th>}
             {showActions && <th className="col-actions"><span className="sr-only">Actions</span></th>}
           </tr>
@@ -722,8 +721,12 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
                 {!compact && bookingNote(b) && <div className="cell-sub cell-clip" title={bookingNote(b)}>Note: {bookingNote(b)}</div>}
               </td>
               <td>{b.preferred_barber || <span className="muted">Anyone</span>}</td>
-              <td><StatusBadge status={b.status} /></td>
-              <td><BookedBy booking={b} /></td>
+              <td>
+                <div className="status-stack">
+                  <StatusBadge status={b.status} />
+                  <span className="status-by" title={bookedByLabel(b).title}>{bookedByLabel(b).text}</span>
+                </div>
+              </td>
               {showDeposits && (
                 <td className="col-actions">
                   <div className="row" style={{ justifyContent: 'flex-end' }}>
@@ -1196,7 +1199,7 @@ function BookingsPage({ business, clients, go, initialDate }) {
   }[filter];
 
   return (
-    <div className="page-content">
+    <div className="page-content page-wide">
       <section className="card filter-bar" aria-label="Filter bookings">
         <div className="filter-row">
           <div className="filter-group">
@@ -1290,18 +1293,21 @@ function BookingsByTeam({ bookings, team, member, onBookingChange, showDates, em
             {g.list.length === 0 ? (
               <div className="list-empty">Nothing booked.</div>
             ) : (
-              <ul className="daybook team-list">
+              <ul className="team-list">
                 {sorted(g.list).map(b => (
-                  <li key={b.id} className={`daybook-row ${isCancelled(b) ? 'is-cancelled' : ''}`}>
-                    <span className="daybook-time recent-when">
-                      {showDates && <span>{fmtDay(b.appointment_date)}</span>}
-                      <span className={showDates ? 'recent-time' : ''}>{fmtTime(b.appointment_time)}</span>
-                    </span>
-                    <div className="daybook-body">
-                      <div className="cell-name recent-name">{b.customer_name || 'Unknown caller'}</div>
-                      <div className="team-row-meta"><StatusBadge status={b.status} /><span className="daybook-meta">{fmtServices(b.service_ids) || 'Appointment'}</span></div>
+                  <li key={b.id} className={`team-row ${isCancelled(b) ? 'is-cancelled' : ''}`}>
+                    <div className="team-row-when">
+                      {showDates && <span className="team-row-day">{fmtDay(b.appointment_date)}</span>}
+                      <span className="team-row-time">{fmtTime(b.appointment_time)}</span>
                     </div>
-                    <div className="daybook-aside">
+                    <div className="team-row-body">
+                      <div className="team-row-top">
+                        <span className="team-row-name">{b.customer_name || 'Unknown caller'}</span>
+                        <StatusBadge status={b.status} />
+                      </div>
+                      <div className="team-row-service">{fmtServices(b.service_ids) || 'Appointment'}</div>
+                    </div>
+                    <div className="team-row-actions">
                       <BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} />
                     </div>
                   </li>
