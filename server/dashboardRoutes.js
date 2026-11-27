@@ -130,23 +130,25 @@ router.put('/api/business', async (req, res) => {
 
 // GET /api/bookings — fetch bookings with optional date filters
 router.get('/api/bookings', async (req, res) => {
-  const { date, from, to, limit = 50 } = req.query;
+  const { date, from, to, limit = 50, sort } = req.query;
 
   try {
     let query = supabase
       .from('bookings')
       .select('*')
       .eq('business_id', req.business.id)
-      .not('appointment_date', 'is', null) // skip old empty tool-call records
-      .order('appointment_date', { ascending: false })
-      .order('appointment_time', { ascending: false })
-      .limit(parseInt(limit));
+      .not('appointment_date', 'is', null); // skip old empty tool-call records
+    // sort=recent: newest bookings first (by when they were made), for "Recent bookings"
+    query = sort === 'recent'
+      ? query.order('created_at', { ascending: false })
+      : query.order('appointment_date', { ascending: false }).order('appointment_time', { ascending: false });
+    query = query.limit(Math.min(Math.max(parseInt(limit, 10) || 50, 1), 500));
 
-    if (date) {
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
       query = query.eq('appointment_date', date);
     } else if (from && to) {
       query = query.gte('appointment_date', from).lte('appointment_date', to);
-    } else {
+    } else if (sort !== 'recent') {
       const thirtyDaysAgo = new Date();
       thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
       query = query.gte('appointment_date', thirtyDaysAgo.toISOString().split('T')[0]);

@@ -161,6 +161,8 @@ function normalizeTeam(list) {
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
 const ICONS = {
+  chevronLeft:  'M15 18l-6-6 6-6',
+  chevronRight: 'M9 18l6-6-6-6',
   home:     'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   calendar: 'M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',
   users:    'M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 20v-1a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
@@ -749,6 +751,28 @@ function useDepositAction(setBookings) {
   }, [setBookings, toast]);
 }
 
+// ── Date picker with previous / next day ─────────────────────────────────────
+function DateNav({ value, onChange, idPrefix, label = 'Pick a date' }) {
+  const today = localISODate();
+  const shift = n => onChange(localISODate(addDays(new Date(`${value}T12:00:00`), n)));
+  return (
+    <div className="date-nav">
+      <button type="button" className="btn btn--ghost btn--sm btn--icon" aria-label="Previous day" title="Previous day" onClick={() => shift(-1)}>
+        <Icon name="chevronLeft" />
+      </button>
+      <input id={`${idPrefix}-date`} type="date" className="input input--date" aria-label={label} value={value}
+        onChange={e => e.target.value && onChange(e.target.value)} />
+      <button type="button" className="btn btn--ghost btn--sm btn--icon" aria-label="Next day" title="Next day" onClick={() => shift(1)}>
+        <Icon name="chevronRight" />
+      </button>
+      {value !== today && <button type="button" className="btn btn--secondary btn--sm" onClick={() => onChange(today)}>Today</button>}
+    </div>
+  );
+}
+
+const sortByTime = list => list.slice().sort((x, y) => timeToMinutes(x.appointment_time) - timeToMinutes(y.appointment_time));
+const isCancelled = b => ['cancelled', 'canceled'].includes(String(b.status || '').toLowerCase());
+
 // ── Dashboard home ────────────────────────────────────────────────────────────
 const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -759,20 +783,39 @@ function DashboardHome({ business, go, queue }) {
   const [error, setError] = useState(null);
   const [adding, setAdding] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  // The day's book: today by default, any date from the picker
+  const [bookDate, setBookDate] = useState(localISODate());
+  const [dayBookings, setDayBookings] = useState(null);
+  const [dayLoading, setDayLoading] = useState(false);
+  const [dayError, setDayError] = useState('');
 
   useEffect(() => {
-    Promise.all([api('/api/analytics'), api('/api/bookings?limit=8')])
+    Promise.all([api('/api/analytics'), api('/api/bookings?sort=recent&limit=6')])
       .then(([a, b]) => { setAnalytics(a); setBookings(b.bookings || []); })
       .catch(err => setError(err.message))
       .finally(() => setLoading(false));
   }, [reloadKey]);
 
+  useEffect(() => {
+    if (bookDate === localISODate()) { setDayBookings(null); setDayError(''); return; } // today comes with the analytics (walk-ins included)
+    let stale = false;
+    setDayLoading(true);
+    setDayError('');
+    api(`/api/bookings?date=${bookDate}&limit=500`)
+      .then(d => { if (!stale) setDayBookings(sortByTime((d.bookings || []).filter(b => !isCancelled(b)))); })
+      .catch(err => { if (!stale) setDayError(err.message); })
+      .finally(() => { if (!stale) setDayLoading(false); });
+    return () => { stale = true; };
+  }, [bookDate, reloadKey]);
+
   if (loading) return <Spinner />;
   if (error) return <div className="page-content"><Notice type="error">{error}</Notice></div>;
 
   const a = analytics || {};
-  const today = (Array.isArray(a.todayBookings) ? a.todayBookings : [])
-    .slice().sort((x, y) => timeToMinutes(x.appointment_time) - timeToMinutes(y.appointment_time));
+  const today = sortByTime(Array.isArray(a.todayBookings) ? a.todayBookings : []);
+  const isToday = bookDate === localISODate();
+  const dayList = isToday ? today : (dayBookings || []);
+  const dayLabel = new Date(`${bookDate}T12:00:00`).toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', ...(bookDate.slice(0, 4) !== String(new Date().getFullYear()) ? { year: 'numeric' } : {}) });
   const upcoming = Array.isArray(a.upcomingBookings) ? a.upcomingBookings.length : 0;
   const thisMonth = a.totalBookingsThisMonth ?? 0;
   const lastMonth = a.totalBookingsLastMonth ?? 0;
@@ -810,13 +853,15 @@ function DashboardHome({ business, go, queue }) {
       </div>
 
       <div className="grid-home">
-        <Card title="Today's book" description={new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' })}
-          action={<button className="btn btn--secondary btn--sm" onClick={() => go('bookings')}>All bookings</button>} flush>
-          {today.length === 0 ? (
-            <EmptyState icon="calendar" title="No appointments today" sub="New bookings show up here as soon as Bimbly takes the call." />
+        <Card title={isToday ? "Today's book" : 'Day book'} description={`${dayLabel}${!dayLoading && !dayError ? ` · ${dayList.length} appointment${dayList.length === 1 ? '' : 's'}` : ''}`}
+          action={<DateNav value={bookDate} onChange={setBookDate} idPrefix="home-book" label="Show the book for a date" />}
+          footer={<button className="btn btn--secondary btn--sm" onClick={() => go('bookings', bookDate)}>Open in Bookings</button>} flush>
+          {dayLoading ? <Spinner /> : dayError ? <div className="card-body"><Notice type="error">{dayError}</Notice></div> : dayList.length === 0 ? (
+            <EmptyState icon="calendar" title={isToday ? 'No appointments today' : `No appointments on ${dayLabel}`}
+              sub={isToday ? 'New bookings show up here as soon as Bimbly takes the call.' : 'Pick another day, or add a booking.'} />
           ) : (
             <ul className="daybook">
-              {today.map(b => (
+              {dayList.map(b => (
                 <li key={b.id} className="daybook-row">
                   <span className="daybook-time">{fmtTime(b.appointment_time)}</span>
                   <div className="daybook-body">
@@ -859,12 +904,29 @@ function DashboardHome({ business, go, queue }) {
           <Card title="Popular services" description="Last 8 weeks and upcoming">
             <BarChart data={services} />
           </Card>
+          <Card title="Recent bookings" description="Newest first" action={<button className="btn btn--secondary btn--sm" onClick={() => go('bookings')}>View all</button>} flush>
+            {bookings.length === 0 ? (
+              <EmptyState icon="phone" title="No bookings yet" sub="Your AI receptionist is ready to take calls." />
+            ) : (
+              <ul className="daybook recent-list">
+                {bookings.map(b => (
+                  <li key={b.id} className="daybook-row">
+                    <span className="daybook-time recent-when">
+                      <span>{fmtDay(b.appointment_date)}</span>
+                      <span className="recent-time">{fmtTime(b.appointment_time)}</span>
+                    </span>
+                    <div className="daybook-body">
+                      <div className="cell-name recent-name">{b.customer_name || 'Unknown caller'}</div>
+                      <div className="daybook-meta">{[fmtServices(b.service_ids), b.preferred_barber && `with ${b.preferred_barber}`].filter(Boolean).join(' · ')}</div>
+                    </div>
+                    <div className="daybook-aside"><BookedBy booking={b} /></div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
         </div>
       </div>
-
-      <Card title="Recent bookings" action={<button className="btn btn--secondary btn--sm" onClick={() => go('bookings')}>View all</button>} flush>
-        <BookingsTable bookings={bookings} compact />
-      </Card>
     </div>
   );
 }
@@ -877,13 +939,21 @@ const BOOKING_FILTERS = [
   { id: 'month',    label: 'Last 30 days' },
 ];
 
-function BookingsPage({ business, clients, go }) {
+const isISODate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+function BookingsPage({ business, clients, go, initialDate }) {
   const [adding, setAdding] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [filter, setFilter] = useState('upcoming');
+  // A date in the address (#/bookings/2026-11-30) opens that day
+  const [filter, setFilter] = useState(isISODate(initialDate) ? 'date' : 'upcoming');
+  const [pickedDate, setPickedDate] = useState(isISODate(initialDate) ? initialDate : localISODate());
+  useEffect(() => {
+    if (isISODate(initialDate)) { setFilter('date'); setPickedDate(initialDate); }
+  }, [initialDate]);
+  const pickDate = d => { setPickedDate(d); setFilter('date'); };
   const [search, setSearch] = useState('');
   const onDepositAction = useDepositAction(setBookings);
 
@@ -893,14 +963,15 @@ function BookingsPage({ business, clients, go }) {
     const today = new Date();
     const t = localISODate(today);
     let query = '/api/bookings?limit=200';
-    if (filter === 'today') query += `&date=${t}`;
+    if (filter === 'date') query = `/api/bookings?limit=500&date=${pickedDate}`;
+    else if (filter === 'today') query += `&date=${t}`;
     else if (filter === 'upcoming') query += `&from=${t}&to=${localISODate(addDays(today, 90))}`;
     else if (filter === 'week') query += `&from=${localISODate(addDays(today, -7))}&to=${t}`;
     else query += `&from=${localISODate(addDays(today, -30))}&to=${t}`;
     api(query)
       .then(d => {
         let list = d.bookings || [];
-        if (filter === 'upcoming' || filter === 'today') {
+        if (filter === 'upcoming' || filter === 'today' || filter === 'date') {
           list = list.slice().sort((a, b) =>
             (a.appointment_date || '').localeCompare(b.appointment_date || '') || timeToMinutes(a.appointment_time) - timeToMinutes(b.appointment_time));
         }
@@ -908,7 +979,7 @@ function BookingsPage({ business, clients, go }) {
       })
       .catch(err => setError(err.message))
       .finally(() => setLoading(false));
-  }, [filter, reloadKey]);
+  }, [filter, pickedDate, reloadKey]);
 
   const q = search.trim().toLowerCase();
   const shown = q
@@ -920,6 +991,7 @@ function BookingsPage({ business, clients, go }) {
     today:    ['No appointments today', 'Bookings for today will show up here.'],
     week:     ['No bookings in the last 7 days', 'Try a longer date range.'],
     month:    ['No bookings in the last 30 days', 'Once customers call, their bookings show up here.'],
+    date:     [`No bookings on ${fmtDate(pickedDate, { weekday: 'long', month: 'long', day: 'numeric' })}`, 'Pick another day with the arrows or the date box.'],
   }[filter];
 
   return (
@@ -932,6 +1004,12 @@ function BookingsPage({ business, clients, go }) {
             </button>
           ))}
         </div>
+        {filter === 'date' ? (
+          <DateNav value={pickedDate} onChange={pickDate} idPrefix="bookings" label="Show bookings for a date" />
+        ) : (
+          <input type="date" className="input input--date" aria-label="Show bookings for a date" title="Pick a date"
+            value="" onChange={e => e.target.value && pickDate(e.target.value)} />
+        )}
         <div className="search">
           <Icon name="search" />
           <input className="input" type="search" placeholder="Search name, phone or service" aria-label="Search bookings" value={search} onChange={e => setSearch(e.target.value)} />
@@ -3201,7 +3279,7 @@ function App() {
         <TopBar title={TITLES[known]} onMenu={() => setMenuOpen(true)} />
         <main className="content-area" id="main">
           {known === 'home'       && <DashboardHome business={business} go={go} queue={queue} />}
-          {known === 'bookings'   && <BookingsPage business={business} clients={clients} go={go} />}
+          {known === 'bookings'   && <BookingsPage business={business} clients={clients} go={go} initialDate={route.sub} />}
           {known === 'queue'      && <QueuePage business={business} go={go} onQueueChange={setQueue} />}
           {known === 'clients'    && <ClientsPage clients={clients} setClients={setClients} go={go} initialSearch={sub} />}
           {known === 'client'     && <ClientProfilePage key={sub} clientId={sub} setClients={setClients} go={go} />}
