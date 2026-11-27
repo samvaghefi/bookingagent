@@ -289,6 +289,16 @@ function intervalsForDate(intervals, date, tz) {
   return out;
 }
 
+// ── Loader: the shop's service menu (for the lookupService call tool) ───────
+async function loadServices(business) {
+  const { data, error } = await supabase
+    .from('services')
+    .select('name, price, duration_minutes, description, is_active')
+    .eq('business_id', business.id);
+  if (error) throw error;
+  return (data || []).filter(s => s.name && s.is_active !== false);
+}
+
 // ── Loader: everything needed for a date range, fetched once ──────────────────
 async function loadContext(business, fromDate, toDate, { includeGoogle = true } = {}) {
   const tz = business.timezone || DEFAULT_TZ;
@@ -403,7 +413,7 @@ function describeRanges(slots, step = SLOT_STEP) {
 module.exports = {
   // pure
   computeDay, blocksForDate, intervalsForDate, parseTime, parseDate, toHHMM, spokenTime, spokenDate,
-  serviceDuration, findMember, normalizeMembers, describeRanges, DAY_KEYS, DEFAULT_TZ, DEFAULT_DAY_HOURS,
+  loadServices, serviceDuration, findMember, normalizeMembers, describeRanges, DAY_KEYS, DEFAULT_TZ, DEFAULT_DAY_HOURS,
   // data
   loadContext, dayInputs, getDayAvailability, checkSlot, findAlternatives,
 };

@@ -47,7 +47,7 @@ const AVAILABILITY_TOOL = {
       properties: {
         date: { type: 'string', description: 'The day the caller wants, as YYYY-MM-DD in the shop time zone. "today" and "tomorrow" also work.' },
         time: { type: 'string', description: 'Optional. The start time the caller asked for, as HH:MM 24-hour (e.g. 14:30). Leave out to get all open times that day.' },
-        service: { type: 'string', description: 'Optional. The service from the SERVICES list, so the right appointment length is checked.' },
+        service: { type: 'string', description: 'Optional. The exact service name from the SERVICES list (as lookupService gave it), so the right appointment length is checked.' },
         preferredBarber: { type: 'string', description: 'Optional. The team member the caller asked for. Leave out if no preference.' },
       },
       required: ['date'],
@@ -57,31 +57,59 @@ const AVAILABILITY_TOOL = {
   messages: [{ type: 'request-start', content: 'One moment while I check the schedule.' }],
 };
 
-let availabilityToolId = process.env.VAPI_AVAILABILITY_TOOL_ID || null;
+// ── lookupService tool ────────────────────────────────────────────────────────
+// The prompt lists service names only. When a caller asks about a service, the
+// assistant calls this to learn whether it exists and its price and length.
+const SERVICE_TOOL_NAME = 'lookupService';
+const SERVICE_TOOL = {
+  type: 'function',
+  function: {
+    name: SERVICE_TOOL_NAME,
+    description: 'Look up one service the caller asked about. Returns whether the shop offers it and its price and how long it takes. Call this whenever a caller asks about a service, its price or how long it takes, before you answer.',
+    parameters: {
+      type: 'object',
+      properties: {
+        service: { type: 'string', description: "The service in the caller's words, e.g. \"women's haircut\", \"balayage\", \"colour\"." },
+      },
+      required: ['service'],
+    },
+  },
+  server: { url: WEBHOOK_URL },
+};
 
-async function ensureAvailabilityTool() {
-  if (availabilityToolId) return availabilityToolId;
+// Tool ids by name, found once (or created) in Vapi
+const toolIds = {
+  [AVAILABILITY_TOOL_NAME]: process.env.VAPI_AVAILABILITY_TOOL_ID || null,
+  [SERVICE_TOOL_NAME]: process.env.VAPI_SERVICE_TOOL_ID || null,
+};
+
+async function ensureTool(def) {
+  const name = def.function.name;
+  if (toolIds[name]) return toolIds[name];
   try {
     const list = await axios.get(`${VAPI_BASE}/tool?limit=100`, { headers: vapiHeaders(), timeout: 15000 });
-    const existing = (list.data || []).find(t => t.function && t.function.name === AVAILABILITY_TOOL_NAME);
+    const existing = (list.data || []).find(t => t.function && t.function.name === name);
     if (existing) {
-      availabilityToolId = existing.id;
-      return availabilityToolId;
+      toolIds[name] = existing.id;
+      return existing.id;
     }
-    const created = await axios.post(`${VAPI_BASE}/tool`, AVAILABILITY_TOOL, { headers: vapiHeaders(), timeout: 15000 });
-    availabilityToolId = created.data.id;
-    console.log(`Vapi checkAvailability tool created: ${availabilityToolId}`);
-    return availabilityToolId;
+    const created = await axios.post(`${VAPI_BASE}/tool`, def, { headers: vapiHeaders(), timeout: 15000 });
+    toolIds[name] = created.data.id;
+    console.log(`Vapi ${name} tool created: ${created.data.id}`);
+    return created.data.id;
   } catch (err) {
     throw new Error(vapiError(err));
   }
 }
 
-// Model config with the availability tool attached (keeps existing tools)
-async function withAvailabilityTool(model) {
-  const toolId = await ensureAvailabilityTool();
-  const toolIds = Array.isArray(model && model.toolIds) ? model.toolIds : [];
-  return { ...(model || {}), toolIds: toolIds.includes(toolId) ? toolIds : [...toolIds, toolId] };
+const ensureAvailabilityTool = () => ensureTool(AVAILABILITY_TOOL);
+const ensureServiceTool = () => ensureTool(SERVICE_TOOL);
+
+// Model config with the call tools (checkAvailability, lookupService) attached; keeps existing tools
+async function withCallTools(model) {
+  const wanted = [await ensureAvailabilityTool(), await ensureServiceTool()];
+  const current = Array.isArray(model && model.toolIds) ? model.toolIds : [];
+  return { ...(model || {}), toolIds: [...current, ...wanted.filter(id => !current.includes(id))] };
 }
 
 // Vapi fills this in on every call with the current date/time in the shop's time zone
@@ -192,7 +220,7 @@ async function createVapiAssistant(business, { services = [], businessHours = nu
     if (sysMsgIndex >= 0) {
       updatedMessages[sysMsgIndex] = { ...messages[sysMsgIndex], content: systemPrompt };
     }
-    newConfig.model = await withAvailabilityTool({ ...newConfig.model, messages: updatedMessages });
+    newConfig.model = await withCallTools({ ...newConfig.model, messages: updatedMessages });
   }
 
   // 5. Create the assistant
@@ -231,16 +259,7 @@ async function updateVapiAssistant(assistantId, business, services, barbers, { b
   let systemPrompt = sysMsgIndex >= 0 ? messages[sysMsgIndex].content : '';
 
   if (services && services.length > 0) {
-    const serviceLines = services
-      .filter(s => s.name)
-      .map(s => {
-        let line = `- ${s.name}`;
-        if (s.price)            line += ` (CA$${s.price})`;
-        if (s.duration_minutes) line += `, ${s.duration_minutes} min`;
-        if (s.description)      line += ` — ${s.description}`;
-        return line;
-      })
-      .join('\n');
+    const serviceLines = formatServices(services);
     const servicesBlock = `SERVICES:\n${serviceLines}`;
     if (systemPrompt.includes('SERVICES:')) {
       systemPrompt = systemPrompt.replace(/SERVICES:[\s\S]*?(?=\n[A-Z]{2,}:|$)/, servicesBlock + '\n');
@@ -375,7 +394,7 @@ async function rebuildAndPatchVapiPrompt(business, services) {
     updatedMessages.push({ role: 'system', content: systemPrompt });
   }
 
-  const model = await withAvailabilityTool({ ...current.model, messages: updatedMessages });
+  const model = await withCallTools({ ...current.model, messages: updatedMessages });
   try {
     await axios.patch(
       `${VAPI_BASE}/assistant/${assistantId}`,
@@ -389,4 +408,4 @@ async function rebuildAndPatchVapiPrompt(business, services) {
   console.log(`Vapi prompt rebuilt for ${business.name} (${assistantId})`);
 }
 
-module.exports = { createVapiAssistant, updateVapiAssistant, deleteVapiAssistant, buildSystemPrompt, rebuildAndPatchVapiPrompt, ensureAvailabilityTool, attachPhoneNumber, greetingFor, AVAILABILITY_TOOL };
+module.exports = { createVapiAssistant, updateVapiAssistant, deleteVapiAssistant, buildSystemPrompt, rebuildAndPatchVapiPrompt, ensureAvailabilityTool, ensureServiceTool, attachPhoneNumber, greetingFor, AVAILABILITY_TOOL, SERVICE_TOOL };

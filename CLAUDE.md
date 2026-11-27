@@ -62,12 +62,18 @@ Sam's Barbershop, Toronto
 
 ## Vapi Custom Tools
 - checkAvailability: created/found by name via ensureAvailabilityTool() (vapiService.js) and added to every assistant's model.toolIds by createVapiAssistant() and rebuildAndPatchVapiPrompt(). Server URL /webhook/booking
+- lookupService: same pattern (ensureServiceTool(); withCallTools() attaches both tools). The prompt's SERVICES section lists names only (formatServices); the assistant calls lookupService(service) for price and length. Reply built by lookupServiceReply() in callTools.js (fuzzy match with synonyms, several matches → lists options such as stylist levels, no match → "We don't offer …")
+- Spoken numbers: use spokenDuration()/spokenPrice() from vapiHelpers.js in anything the AI says ("one hour and thirty minutes", "sixty-eight dollars"). Never "min"/"mins": TTS reads them literally
 - Roll prompt/tool changes out to existing assistants: node scripts/sync-vapi-assistants.js [--dry-run] [--business <id>]
 - {{currentDateTime}} in vapi-system-prompt.txt is replaced by buildSystemPrompt() with Vapi's {{"now" | date: "...", "<tz>"}} (Vapi has no currentDateTime variable; it rendered blank)
 - Tool ID: 97f86d72-3fc7-44bd-82f1-9b76b270023e
 - Tool name: bookAppointment
 - Server URL: https://bookingagent-gmo2.onrender.com/webhook/booking
 - 10 properties: customerName, service, appointmentDate, appointmentTime, specialRequests, customerPhone, callbackNumber, serviceCount, preferredBarber, isNewCustomer
+
+## Demo account (Framar Salon)
+- demo@bimblyai.com (password sign-in), "Framar Salon", Hair Salon, Pro plan, subscription_status 'active', no Stripe. Menu and prices from framarsalon.com (lengths are estimates), 6 made-up stylists, sample bookings/clients/walk-ins with fictional 555-01xx numbers (reminder_sent true so no texts)
+- scripts/create-demo-account.js: --password '<pw>' (first run / change password), --reset-data (wipe and re-seed sample data and shop details), --no-phone. Never buys a second number
 
 ## Clients (CRM)
 - server/clientService.js: ensureClient(businessId, {name, phone}) adds the customer to `clients` unless one with the same phone digits exists (never overwrites, never throws). Called for phone-call bookings (bookingService.upsertClient), booking page, manual dashboard bookings and walk-ins

@@ -4,6 +4,7 @@
  * callTools — what the AI receptionist hears back when it uses its tools.
  *
  *   checkAvailability  → which times are open (called before offering any time)
+ *   lookupService      → is a service offered, and its price and length
  *   bookAppointment    → re-checked here right before saving, so two callers
  *                        can't grab the same time
  *
@@ -13,6 +14,7 @@
 
 const { DateTime } = require('luxon');
 const availability = require('./availabilityService');
+const { spokenDuration, spokenPrice } = require('./vapiHelpers');
 
 const { parseDate, parseTime, spokenTime, spokenDate, describeRanges, DEFAULT_TZ } = availability;
 
@@ -73,7 +75,7 @@ async function handleCheckAvailability(business, args = {}) {
     if (at == null) return `${head} I couldn't read the time "${args.time}". Use 24-hour HH:MM, like 14:30.`;
     const r = await availability.checkSlot(business, { date, time: args.time, service: args.service, teamMember });
     if (r.available) {
-      return `${head} Yes, ${spokenTime(at)} on ${when} is available${withWho(teamMember, r.freeMembers)} (${r.duration} minutes).${memberNote} You can book it.`;
+      return `${head} Yes, ${spokenTime(at)} on ${when} is available${withWho(teamMember, r.freeMembers)} (${spokenDuration(r.duration)}).${memberNote} You can book it.`;
     }
     const why = REASONS[r.reason] || 'it is not available';
     return `${head} ${spokenTime(at)} on ${when} is NOT available${teamMember ? ` with ${teamMember}` : ''}: ${why}. ${altText(r.alternatives, tz, date)}${memberNote} Only offer these times.`;
@@ -89,7 +91,7 @@ async function handleCheckAvailability(business, args = {}) {
     const r = await availability.checkSlot(business, { date, time: '23:59', service: args.service, teamMember });
     return `${head} There are no open times on ${when}${teamMember ? ` with ${teamMember}` : ''}. ${altText(r.alternatives, tz, date)}${memberNote} Only offer these times.`;
   }
-  return `${head} Open start times on ${when}${teamMember ? ` with ${teamMember}` : ''} for a ${day.duration}-minute appointment: ${ranges} (every 30 minutes).${memberNote} Only offer times from this list.`;
+  return `${head} Open start times on ${when}${teamMember ? ` with ${teamMember}` : ''} for a ${spokenDuration(day.duration)} appointment: ${ranges} (every thirty minutes).${memberNote} Only offer times from this list.`;
 }
 
 /**
@@ -142,4 +144,76 @@ function incompleteBookingMessage(bookingData) {
     "Otherwise ask the caller. Don't tell the caller they're booked until bookAppointment replies \"Booking confirmed\".";
 }
 
-module.exports = { handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage };
+// ── lookupService ─────────────────────────────────────────────────────────────
+// The caller names a service; reply with whether the shop offers it and, if so,
+// its price and length in words. The prompt only lists names, so this is where
+// the assistant gets prices and lengths.
+
+const SYNONYMS = [
+  [/\bcolor\b/g, 'colour'],
+  [/\bhighlight\b|\blowlight\b|\bhilight\b/g, 'highlights'],
+  [/\bhaircut\b/g, 'cut'],
+  [/\btrim\b/g, 'cut'],
+  [/\bblow ?dry\b|\bblowout\b/g, 'finish'],
+  [/\bwash\b|\bshampoo\b/g, 'cleanse'],
+  [/\bladies\b|\bwoman\b|\bfemale\b/g, 'women'],
+  [/\bgents?\b|\bman\b|\bmale\b/g, 'men'],
+];
+const STOP = new Set(['a', 'an', 'the', 'and', 'for', 'my', 'me', 'i', 'to', 'get', 'do', 'you', 'your', 'some', 'of', 'with', 'service', 'appointment', 'please', 'hair', 'want', 'like', 'would', 'need']);
+
+function serviceWords(text) {
+  let t = String(text || '').toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/['’]s\b/g, '')
+    .replace(/[^a-z0-9]+/g, ' ');
+  t = t.split(' ').map(w => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w)).join(' ');
+  for (const [re, to] of SYNONYMS) t = t.replace(re, to);
+  return t.split(' ').map(w => (w === 'highlights' ? 'highlight' : w)).filter(w => w && !STOP.has(w));
+}
+
+function describeService(s) {
+  const bits = [];
+  const price = spokenPrice(s.price);
+  if (price) bits.push(price === 'free' ? 'is free' : `is ${price}`);
+  const length = spokenDuration(s.duration_minutes);
+  if (length) bits.push(`takes about ${length}`);
+  const what = bits.length ? bits.join(' and ') : 'is on the menu (no price or length is set; the shop will confirm)';
+  return `${s.name} ${what}.${s.description ? ` ${s.description}.` : ''}`;
+}
+
+// Pure: services = [{ name, price, duration_minutes, description }]
+function lookupServiceReply(services, query) {
+  const list = services || [];
+  if (!list.length) return "This shop hasn't added its services yet. Take the caller's request and let them know the shop will confirm the price and time.";
+  const q = String(query || '').trim();
+  if (!q) return 'Ask the caller which service they would like, then call lookupService with it.';
+
+  const qWords = serviceWords(q);
+  const exact = list.find(s => serviceWords(s.name).join(' ') === qWords.join(' '));
+  if (exact) return `${describeService(exact)} Use the service name "${exact.name}" when you check availability or book.`;
+
+  const scored = list.map(s => {
+    const sWords = serviceWords(s.name);
+    // A whole-word match counts 1, a prefix match ("perm" → "permanent") counts less
+    const points = qWords.reduce((sum, w) => sum + (sWords.includes(w) ? 1
+      : sWords.some(x => w.length > 3 && x.length > 3 && (x.startsWith(w) || w.startsWith(x))) ? 0.75 : 0), 0);
+    return { s, score: qWords.length ? points / qWords.length : 0, hits: points };
+  }).filter(x => x.hits > 0);
+
+  const best = scored.length ? Math.max(...scored.map(x => x.score)) : 0;
+  if (best < 0.5) {
+    return `We don't offer "${q}". Don't read out the whole menu. Tell the caller we don't have that, ask what they're looking for, and suggest something similar only if it's clearly related. Services the shop offers include: ${list.slice(0, 12).map(s => s.name).join(', ')}${list.length > 12 ? ', and more' : ''}.`;
+  }
+  const matches = scored.filter(x => x.score === best).sort((a, b) => b.hits - a.hits).slice(0, 5).map(x => x.s);
+  if (matches.length === 1) {
+    return `${describeService(matches[0])} Use the service name "${matches[0].name}" when you check availability or book.`;
+  }
+  return `There are ${matches.length} options for "${q}": ${matches.map(describeService).join(' ')} Tell the caller the options and ask which one they'd like. Use that exact service name when you check availability or book.`;
+}
+
+async function handleLookupService(business, args = {}) {
+  const services = await availability.loadServices(business);
+  return lookupServiceReply(services, args.service || args.name || args.query);
+}
+
+module.exports = { handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, lookupServiceReply };

@@ -28,7 +28,7 @@ function buildApp() {
   jest.resetModules();
   const chain = result => {
     const self = {};
-    ['select', 'eq', 'gte', 'lte', 'order', 'not', 'limit'].forEach(m => { self[m] = () => chain(result); });
+    ['select', 'eq', 'gte', 'lte', 'order', 'not', 'limit', 'range'].forEach(m => { self[m] = () => chain(result); });
     self.then = (res, rej) => Promise.resolve(result).then(res, rej);
     return self;
   };

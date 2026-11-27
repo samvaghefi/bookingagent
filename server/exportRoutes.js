@@ -1,6 +1,7 @@
 'use strict';
 
 const { phoneKey } = require('./clientService');
+const { fetchAll } = require('./fetchAll');
 const express = require('express');
 const { createClient } = require('@supabase/supabase-js');
 const authMiddleware = require('./authMiddleware');
@@ -51,12 +52,12 @@ async function requireExportPlan(req, res, next) {
 
 router.get('/api/export/bookings', authMiddleware, requireExportPlan, async (req, res) => {
   try {
-    const { data: bookings } = await supabase
+    const { data: bookings } = await fetchAll(() => supabase
       .from('bookings')
       .select('appointment_date, appointment_time, customer_name, customer_phone, service_ids, preferred_barber, special_requests, deposit_status, reminder_sent, created_at')
       .eq('business_id', req.business.id)
       .order('appointment_date', { ascending: false })
-      .order('appointment_time', { ascending: false });
+      .order('appointment_time', { ascending: false }));
 
     const headers = ['Date', 'Time', 'Customer Name', 'Phone', 'Service', 'Team Member', 'Special Requests', 'Deposit Status', 'Reminder Sent', 'Created At'];
 
@@ -91,9 +92,9 @@ router.get('/api/export/clients', authMiddleware, requireExportPlan, async (req,
   try {
     const [{ data: clients }, { data: bookings }] = await Promise.all([
       supabase.from('clients').select('*').eq('business_id', req.business.id).order('name'),
-      supabase.from('bookings')
+      fetchAll(() => supabase.from('bookings')
         .select('customer_phone, appointment_date, service_ids, preferred_barber')
-        .eq('business_id', req.business.id),
+        .eq('business_id', req.business.id)),
     ]);
 
     // Compute per-phone stats from bookings

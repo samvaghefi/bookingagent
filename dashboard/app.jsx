@@ -146,7 +146,7 @@ const PLAN_LABELS = { solo: 'Solo', starter: 'Starter', pro: 'Pro' };
 function teamWords(businessType) {
   const t = (businessType || '').toLowerCase();
   if (t.includes('barber')) return { one: 'barber', many: 'barbers', roles: ['Barber', 'Apprentice', 'Manager'] };
-  if (t.includes('hair'))   return { one: 'stylist', many: 'stylists', roles: ['Stylist', 'Colorist', 'Apprentice', 'Manager'] };
+  if (t.includes('hair'))   return { one: 'stylist', many: 'stylists', roles: ['Stylist', 'Senior Stylist', 'Creative Director', 'Colorist', 'Apprentice', 'Manager'] };
   if (t.includes('nail'))   return { one: 'technician', many: 'technicians', roles: ['Technician', 'Apprentice', 'Manager'] };
   return { one: 'team member', many: 'team members', roles: ['Team Member', 'Manager'] };
 }

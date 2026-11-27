@@ -20,7 +20,7 @@ const { extractFromToolCall, extractBookingInfo, findBusiness, saveBooking } = r
 const { sendCustomerSMS, sendOwnerEmail, sendWelcomeEmail, sendInternalSignupNotification, sendPaymentFailedEmail } = require('./notificationService');
 const { sendDueReminders, maybeScheduleReminder } = require('./reminderService');
 const { getAuthUrl, getTokensFromCode, createCalendarEvent, getPrimaryCalendarEmail } = require('./calendarService');
-const { handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage } = require('./callTools');
+const { handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService } = require('./callTools');
 const stripe = require('stripe')(
   process.env.TEST_MODE === 'true'
     ? process.env.STRIPE_TEST_SECRET_KEY
@@ -398,6 +398,20 @@ app.post('/webhook/booking', async (req, res) => {
           result = "I couldn't check the schedule just now. Tell the caller you'll book their preferred time and the shop will text to confirm, then call bookAppointment.";
         }
         console.log('📅 checkAvailability', JSON.stringify(args), '→', result);
+        results.push({ toolCallId: tc.id, result });
+      }
+
+      // lookupService: is a service offered, and its price and length (in words)
+      for (const tc of toolCalls.filter(t => t.function?.name === 'lookupService')) {
+        const args = parseArgs(tc);
+        let result;
+        try {
+          result = await handleLookupService(business, args);
+        } catch (err) {
+          console.error('❌ lookupService failed:', err.message);
+          result = "I couldn't look up the service menu just now. Tell the caller the shop will confirm the price and time by text, and carry on with the booking.";
+        }
+        console.log('💇 lookupService', JSON.stringify(args), '→', result);
         results.push({ toolCallId: tc.id, result });
       }
 

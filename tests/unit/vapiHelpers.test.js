@@ -6,6 +6,8 @@ const {
   formatServices,
   getTimezoneInfo,
   formatTeamMembers,
+  spokenDuration,
+  spokenPrice,
 } = require('../../server/vapiHelpers');
 
 describe('format12h', () => {
@@ -54,7 +56,7 @@ describe('formatBusinessHours', () => {
   });
 });
 
-describe('formatServices', () => {
+describe('formatServices (names only; prices and lengths come from lookupService)', () => {
   test('null → not configured', () => {
     expect(formatServices(null)).toBe('(No services configured yet)');
   });
@@ -63,65 +65,52 @@ describe('formatServices', () => {
     expect(formatServices([])).toBe('(No services configured yet)');
   });
 
-  test('name only', () => {
-    expect(formatServices([{ name: 'Consultation' }])).toBe('- Consultation');
-  });
-
-  test('name + price', () => {
-    expect(formatServices([{ name: "Men's Haircut", price: 35 }])).toBe("- Men's Haircut, thirty-five dollars");
-  });
-
-  test('name + price + duration', () => {
-    expect(formatServices([{ name: "Men's Haircut", price: 35, duration_minutes: 30 }]))
-      .toBe("- Men's Haircut, thirty-five dollars, thirty minutes");
-  });
-
-  test('name + price + duration + description', () => {
-    expect(formatServices([{ name: 'Beard Trim', price: 20, duration_minutes: 20, description: 'Includes hot towel' }]))
-      .toBe('- Beard Trim, twenty dollars, twenty minutes — Includes hot towel');
-  });
-
-  test('multiple services separated by newlines', () => {
+  test('lists names without price, length or description', () => {
     const result = formatServices([
       { name: "Men's Haircut", price: 35, duration_minutes: 30 },
-      { name: 'Beard Trim',    price: 20, duration_minutes: 20 },
+      { name: 'Beard Trim', price: 20, duration_minutes: 20, description: 'Includes hot towel' },
     ]);
-    expect(result).toBe("- Men's Haircut, thirty-five dollars, thirty minutes\n- Beard Trim, twenty dollars, twenty minutes");
+    expect(result).toBe("- Men's Haircut\n- Beard Trim");
+    expect(result).not.toMatch(/dollar|minute|min\b|\d/);
   });
 
-  test('skips entries with no name', () => {
-    expect(formatServices([{ name: "Men's Haircut", price: 35 }, { price: 20 }]))
-      .toBe("- Men's Haircut, thirty-five dollars");
+  test('skips entries with no name and inactive services', () => {
+    expect(formatServices([{ name: 'Cut' }, { price: 20 }, { name: 'Old', is_active: false }])).toBe('- Cut');
+  });
+});
+
+describe('spokenDuration', () => {
+  test.each([
+    [15, 'fifteen minutes'],
+    [45, 'forty-five minutes'],
+    [60, 'one hour'],
+    [90, 'one hour and thirty minutes'],
+    [120, 'two hours'],
+    [150, 'two hours and thirty minutes'],
+    [61, 'one hour and one minute'],
+  ])('%i → %s', (min, words) => expect(spokenDuration(min)).toBe(words));
+
+  test('never abbreviates', () => {
+    for (let m = 5; m <= 300; m += 5) expect(spokenDuration(m)).not.toMatch(/\bmins?\b|\bhrs?\b/);
   });
 
-  test('price zero → "free"', () => {
-    expect(formatServices([{ name: 'Consultation', price: 0 }])).toBe('- Consultation, free');
+  test('missing or zero → empty', () => {
+    expect(spokenDuration(null)).toBe('');
+    expect(spokenDuration(0)).toBe('');
   });
+});
 
-  test('round dollar amounts spoken naturally', () => {
-    expect(formatServices([{ name: 'Colour', price: 100 }])).toBe('- Colour, one hundred dollars');
-    expect(formatServices([{ name: 'Highlights', price: 150 }])).toBe('- Highlights, one hundred fifty dollars');
-  });
+describe('spokenPrice', () => {
+  test.each([
+    [68, 'sixty-eight dollars'],
+    ['105.00', 'one hundred five dollars'],
+    [450, 'four hundred fifty dollars'],
+    [1, 'one dollar'],
+    [12.5, 'twelve dollars and fifty cents'],
+    [0, 'free'],
+  ])('%p → %s', (price, words) => expect(spokenPrice(price)).toBe(words));
 
-  test('hyphenated tens-and-ones', () => {
-    expect(formatServices([{ name: 'Cut', price: 45, duration_minutes: 45 }]))
-      .toBe('- Cut, forty-five dollars, forty-five minutes');
-  });
-
-  test('sixty minutes', () => {
-    expect(formatServices([{ name: 'Deep Condition', price: 60, duration_minutes: 60 }]))
-      .toBe('- Deep Condition, sixty dollars, sixty minutes');
-  });
-
-  test('ninety minutes', () => {
-    expect(formatServices([{ name: 'Full Service', price: 80, duration_minutes: 90 }]))
-      .toBe('- Full Service, eighty dollars, ninety minutes');
-  });
-
-  test('duration only (no price)', () => {
-    expect(formatServices([{ name: 'Consultation', duration_minutes: 15 }]))
-      .toBe('- Consultation, fifteen minutes');
-  });
+  test('missing → empty', () => expect(spokenPrice(null)).toBe(''));
 });
 
 describe('getTimezoneInfo', () => {

@@ -147,3 +147,67 @@ describe('incompleteBookingMessage', () => {
     expect(msg).not.toContain('customerName');
   });
 });
+
+describe('lookupService replies', () => {
+  const { lookupServiceReply } = require('../../server/callTools');
+  const MENU = [
+    { name: "Women's Cut & Finish – Stylist", price: 68, duration_minutes: 60 },
+    { name: "Women's Cut & Finish – Senior Stylist", price: 83, duration_minutes: 60 },
+    { name: "Women's Cut & Finish – Creative Director", price: 105, duration_minutes: 60 },
+    { name: "Men's Cut & Finish – Stylist", price: 44, duration_minutes: 30 },
+    { name: 'Balayage', price: 220, duration_minutes: 180 },
+    { name: 'Permanent Colour – Full Head', price: 115, duration_minutes: 120 },
+    { name: 'Permanent Wave (Perm)', price: 175, duration_minutes: 120 },
+    { name: 'Highlights / Lowlights – Partial', price: 150, duration_minutes: 120 },
+    { name: 'Conditioning Treatment', price: 55, duration_minutes: 30 },
+  ];
+
+  test('one match: price and length in words, never "min"', () => {
+    const reply = lookupServiceReply(MENU, 'balayage');
+    expect(reply).toContain('Balayage is two hundred twenty dollars and takes about three hours.');
+    expect(reply).not.toMatch(/\bmins?\b|\d/);
+  });
+
+  test('exact name wins', () => {
+    const reply = lookupServiceReply(MENU, "Women's Cut & Finish - Senior Stylist");
+    expect(reply).toContain('eighty-three dollars and takes about one hour');
+    expect(reply).not.toContain('sixty-eight');
+  });
+
+  test('several levels: lists each option and asks which', () => {
+    const reply = lookupServiceReply(MENU, "women's haircut");
+    expect(reply).toContain('3 options');
+    expect(reply).toContain('sixty-eight dollars');
+    expect(reply).toContain('one hundred five dollars');
+    expect(reply).not.toContain("Men's Cut");
+    expect(reply).toContain('ask which one');
+  });
+
+  test("men's does not match women's", () => {
+    const reply = lookupServiceReply(MENU, "men's cut");
+    expect(reply).toContain("Men's Cut & Finish – Stylist is forty-four dollars and takes about thirty minutes.");
+  });
+
+  test('synonyms and partial words: color, highlights, perm', () => {
+    expect(lookupServiceReply(MENU, 'full head color')).toContain('Permanent Colour – Full Head is one hundred fifteen dollars and takes about two hours.');
+    expect(lookupServiceReply(MENU, 'highlights')).toContain('Highlights / Lowlights – Partial');
+    const perm = lookupServiceReply(MENU, 'a perm');
+    expect(perm).toContain('Permanent Wave (Perm) is one hundred seventy-five dollars');
+    expect(perm).not.toContain('Colour');
+  });
+
+  test('not offered: says so and does not invent a price', () => {
+    const reply = lookupServiceReply(MENU, 'eyelash extensions');
+    expect(reply).toMatch(/^We don't offer "eyelash extensions"/);
+    expect(reply).not.toMatch(/dollars/);
+  });
+
+  test('no services and no query', () => {
+    expect(lookupServiceReply([], 'cut')).toMatch(/hasn't added its services/);
+    expect(lookupServiceReply(MENU, '')).toMatch(/Ask the caller which service/);
+  });
+
+  test('missing price or length is not made up', () => {
+    expect(lookupServiceReply([{ name: 'Consultation' }], 'consultation')).toContain('no price or length is set');
+  });
+});

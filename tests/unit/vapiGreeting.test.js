@@ -13,12 +13,13 @@ const TEMPLATE = {
 function load() {
   jest.resetModules();
   jest.doMock('axios', () => ({
-    get: jest.fn(url => Promise.resolve({ data: url.includes('/tool') ? [{ id: 'tool_avail', function: { name: 'checkAvailability' } }] : TEMPLATE })),
+    get: jest.fn(url => Promise.resolve({ data: url.includes('/tool') ? [{ id: 'tool_avail', function: { name: 'checkAvailability' } }, { id: 'tool_service', function: { name: 'lookupService' } }] : TEMPLATE })),
     post: jest.fn().mockResolvedValue({ data: { id: 'asst_new' } }),
     patch: jest.fn().mockResolvedValue({ data: {} }),
   }));
   process.env.VAPI_API_KEY = 'vapi_test';
   delete process.env.VAPI_AVAILABILITY_TOOL_ID;
+  delete process.env.VAPI_SERVICE_TOOL_ID;
   jest.spyOn(console, 'log').mockImplementation(() => {});
   return { axios: require('axios'), vapi: require('../../server/vapiService') };
 }
@@ -32,7 +33,7 @@ test('a new assistant greets with the new shop\'s name', async () => {
   expect(body.firstMessage).toBe("Hello! Thank you for calling Sam's Nail Salon. How can I help you today?");
   expect(body.name).toBe("Sam's Nail Salon Receptionist");
   expect(JSON.stringify(body)).not.toMatch(/Sams Barbershop/);
-  expect(body.model.toolIds).toEqual(['tool_book', 'tool_avail']);
+  expect(body.model.toolIds).toEqual(['tool_book', 'tool_avail', 'tool_service']);
 });
 
 test('updating an assistant resets the greeting to the current shop name (e.g. after a rename)', async () => {

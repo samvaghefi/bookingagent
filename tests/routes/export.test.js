@@ -69,7 +69,7 @@ const BOOKING_STATS = [
 
 function chain(result) {
   const self = { then: (res, rej) => Promise.resolve(result).then(res, rej) };
-  ['select','eq','neq','order','gte','lte','in','limit','not'].forEach(m => {
+  ['select','eq','neq','order','gte','lte','in','limit','not','range'].forEach(m => {
     self[m] = () => chain(result);
   });
   self.single      = () => Promise.resolve(result);

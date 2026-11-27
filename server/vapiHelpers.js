@@ -70,22 +70,38 @@ function numberToWords(n) {
   return String(num); // fallback
 }
 
-// Format a services array into TTS-friendly spoken language for Vapi.
-// e.g. "- Beard Trim, twenty dollars, twenty minutes"
+// Spoken length for the voice AI: 30 → "thirty minutes", 60 → "one hour",
+// 90 → "one hour and thirty minutes". Never "min"/"mins" (TTS reads those literally).
+function spokenDuration(minutes) {
+  const total = Math.round(Number(minutes));
+  if (!(total > 0)) return '';
+  const h = Math.floor(total / 60), m = total % 60;
+  const parts = [];
+  if (h) parts.push(`${numberToWords(h)} ${h === 1 ? 'hour' : 'hours'}`);
+  if (m) parts.push(`${numberToWords(m)} ${m === 1 ? 'minute' : 'minutes'}`);
+  return parts.join(' and ');
+}
+
+// Spoken price: 68 → "sixty-eight dollars", 12.5 → "twelve dollars and fifty cents", 0 → "free"
+function spokenPrice(price) {
+  if (price == null || price === '') return '';
+  const value = parseFloat(price);
+  if (!Number.isFinite(value)) return '';
+  if (value === 0) return 'free';
+  const dollars = Math.floor(value);
+  const cents = Math.round((value - dollars) * 100);
+  const d = `${numberToWords(dollars)} ${dollars === 1 ? 'dollar' : 'dollars'}`;
+  return cents ? `${d} and ${numberToWords(cents)} cents` : d;
+}
+
+// The SERVICES section of the voice prompt: names only. Prices and lengths are
+// not in the prompt; the assistant looks them up with the lookupService tool
+// when a caller asks about a specific service.
 function formatServices(services) {
   if (!Array.isArray(services) || services.length === 0) return '(No services configured yet)';
   const lines = services
-    .filter(s => s && s.name)
-    .map(s => {
-      let line = `- ${s.name}`;
-      if (s.price != null) {
-        const dollars = parseFloat(s.price);
-        line += dollars === 0 ? ', free' : `, ${numberToWords(dollars)} dollars`;
-      }
-      if (s.duration_minutes) line += `, ${numberToWords(s.duration_minutes)} minutes`;
-      if (s.description)      line += ` — ${s.description}`;
-      return line;
-    });
+    .filter(s => s && s.name && s.is_active !== false)
+    .map(s => `- ${s.name}`);
   return lines.length ? lines.join('\n') : '(No services configured yet)';
 }
 
@@ -105,4 +121,4 @@ function formatTeamMembers(teamMembers) {
   return lines.length ? lines.join('\n') : '(No team members configured yet)';
 }
 
-module.exports = { format12h, formatBusinessHours, formatServices, getTimezoneInfo, formatTeamMembers };
+module.exports = { format12h, formatBusinessHours, formatServices, getTimezoneInfo, formatTeamMembers, numberToWords, spokenDuration, spokenPrice };

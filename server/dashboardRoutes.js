@@ -6,6 +6,7 @@ const depositService = require('./depositService');
 const QRCode = require('qrcode');
 const queueService = require('./queueService');
 const { rebuildAndPatchVapiPrompt } = require('./vapiService');
+const { fetchAll } = require('./fetchAll');
 const bcrypt = require('bcryptjs');
 const { DateTime } = require('luxon');
 const { passwordError } = require('./signupValidation');
@@ -299,13 +300,13 @@ router.get('/api/analytics', async (req, res) => {
     const fetchTo = [endOfMonthStr, fourWeeksAheadStr, nextWeekStr].sort().pop();
 
     // Fetch all bookings for the analysis window
-    const { data: fetched, error } = await supabase
+    const { data: fetched, error } = await fetchAll(() => supabase
       .from('bookings')
       .select('*')
       .eq('business_id', req.business.id)
       .gte('appointment_date', fetchFrom)
       .lte('appointment_date', fetchTo)
-      .order('appointment_date', { ascending: true });
+      .order('appointment_date', { ascending: true }));
 
     if (error) throw error;
 
@@ -619,9 +620,9 @@ router.get('/api/clients', async (req, res) => {
   try {
     const [{ data: clients, error: cErr }, { data: bookings, error: bErr }] = await Promise.all([
       supabase.from('clients').select('*').eq('business_id', req.business.id).order('name'),
-      supabase.from('bookings')
+      fetchAll(() => supabase.from('bookings')
         .select('customer_phone, appointment_date, service_ids, preferred_barber')
-        .eq('business_id', req.business.id)
+        .eq('business_id', req.business.id))
     ]);
 
     if (cErr) throw cErr;
