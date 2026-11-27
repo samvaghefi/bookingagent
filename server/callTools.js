@@ -91,7 +91,7 @@ async function handleCheckAvailability(business, args = {}) {
     const r = await availability.checkSlot(business, { date, time: '23:59', service: args.service, teamMember });
     return `${head} There are no open times on ${when}${teamMember ? ` with ${teamMember}` : ''}. ${altText(r.alternatives, tz, date)}${memberNote} Only offer these times.`;
   }
-  return `${head} Open start times on ${when}${teamMember ? ` with ${teamMember}` : ''} for a ${spokenDuration(day.duration)} appointment: ${ranges} (every thirty minutes).${memberNote} Only offer times from this list.`;
+  return `${head} Open start times on ${when}${teamMember ? ` with ${teamMember}` : ''} for an appointment that takes ${spokenDuration(day.duration)}: ${ranges} (every thirty minutes).${memberNote} Only offer times from this list.`;
 }
 
 /**
