@@ -41,6 +41,7 @@ function chain(result) {
 function buildApp({
   plan        = 'starter',
   bizLogoUrl  = null,
+  bucketExists = true,
   file,
   multerError = null,
   uploadError = null,
@@ -75,12 +76,15 @@ function buildApp({
   const mockRemove        = jest.fn().mockResolvedValue({ data: {}, error: null });
   const mockStorageFrom   = jest.fn().mockReturnValue({ upload: mockUpload, getPublicUrl: mockGetPublicUrl, remove: mockRemove });
   const mockCreateBucket  = jest.fn().mockResolvedValue({ data: {}, error: null });
+  const mockGetBucket     = jest.fn().mockResolvedValue(bucketExists
+    ? { data: { name: 'business-logos' }, error: null }
+    : { data: null, error: { message: 'Bucket not found' } });
   const bizData           = { data: { plan, logo_url: bizLogoUrl }, error: null };
 
   jest.doMock('@supabase/supabase-js', () => ({
     createClient: () => ({
       from: () => chain(bizData),
-      storage: { createBucket: mockCreateBucket, from: mockStorageFrom },
+      storage: { getBucket: mockGetBucket, createBucket: mockCreateBucket, from: mockStorageFrom },
     }),
   }));
 
@@ -89,7 +93,7 @@ function buildApp({
   app.use(express.json());
   app.use(router);
 
-  return { app, mockUpload, mockGetPublicUrl, mockRemove, mockStorageFrom, mockCreateBucket };
+  return { app, mockUpload, mockGetPublicUrl, mockRemove, mockStorageFrom, mockCreateBucket, mockGetBucket };
 }
 
 // ── POST /api/business/logo ───────────────────────────────────────────────────
@@ -172,10 +176,19 @@ describe('POST /api/business/logo', () => {
     });
   });
 
-  test('tries to create bucket on each upload (idempotent)', async () => {
-    const { app, mockCreateBucket } = buildApp({ file: PNG_FILE });
-    await request(app).post('/api/business/logo');
+  test('creates the bucket when it is missing', async () => {
+    const { app, mockCreateBucket } = buildApp({ file: PNG_FILE, bucketExists: false });
+    const res = await request(app).post('/api/business/logo');
+    expect(res.status).toBe(200);
     expect(mockCreateBucket).toHaveBeenCalledWith('business-logos', { public: true });
+  });
+
+  test('does not try to create the bucket when it exists, and checks only once', async () => {
+    const { app, mockCreateBucket, mockGetBucket } = buildApp({ file: PNG_FILE });
+    await request(app).post('/api/business/logo');
+    await request(app).post('/api/business/logo');
+    expect(mockCreateBucket).not.toHaveBeenCalled();
+    expect(mockGetBucket).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -222,6 +235,7 @@ describe('DELETE /api/business/logo', () => {
       createClient: () => ({
         from: () => chain(bizData),
         storage: {
+          getBucket: jest.fn().mockResolvedValue({ data: { name: 'business-logos' }, error: null }),
           createBucket: jest.fn().mockResolvedValue({ data: {}, error: null }),
           from: jest.fn().mockReturnValue({
             upload: jest.fn(),

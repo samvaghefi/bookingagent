@@ -11,6 +11,16 @@ const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY
 const ALLOWED_MIMETYPES = ['image/png', 'image/jpeg'];
 const BUCKET = 'business-logos';
 
+// Create the logo bucket only if it's missing (creating an existing one logs a 400 in Supabase).
+// Checked once per server start.
+let bucketReady = false;
+async function ensureBucket() {
+  if (bucketReady) return;
+  const { data } = await supabase.storage.getBucket(BUCKET);
+  if (!data) await supabase.storage.createBucket(BUCKET, { public: true });
+  bucketReady = true;
+}
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 2 * 1024 * 1024 },
@@ -57,8 +67,7 @@ router.post('/api/business/logo', authMiddleware, handleUpload, async (req, res)
   const ext = req.file.mimetype === 'image/png' ? 'png' : 'jpg';
   const storagePath = `logos/${businessId}/logo.${ext}`;
 
-  // Ensure bucket exists (idempotent)
-  await supabase.storage.createBucket(BUCKET, { public: true });
+  await ensureBucket();
 
   // Upload to Supabase Storage
   const { error: uploadErr } = await supabase.storage
