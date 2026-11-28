@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const { createClient } = require('@supabase/supabase-js');
+const { planAllowsStaff, isStaffAllowed, passwordVersion } = require('./staffAccess');
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -44,6 +45,20 @@ async function authMiddleware(req, res, next) {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    // Only sign-in sessions: one-time tokens (calendar connect, password reset, ...) carry a purpose
+    if (decoded.purpose || !decoded.businessId) {
+      return res.status(401).json({ error: 'Invalid or expired session' });
+    }
+
+    let staff = null;
+    if (decoded.role === 'staff') {
+      const { data } = await supabase.from('staff_accounts').select('*').eq('id', decoded.staffId).single();
+      // Removed, moved to another shop, or the owner changed the password → sign in again
+      if (!data || data.business_id !== decoded.businessId || passwordVersion(data) !== decoded.pwv) {
+        return res.status(401).json({ error: 'Your sign-in has changed. Please sign in again.' });
+      }
+      staff = data;
+    }
 
     const { data: business, error } = await supabase
       .from('businesses')
@@ -53,6 +68,16 @@ async function authMiddleware(req, res, next) {
 
     if (error || !business) {
       return res.status(401).json({ error: 'Business not found' });
+    }
+
+    if (staff) {
+      if (!planAllowsStaff(business.plan)) {
+        return res.status(401).json({ error: 'Team member sign-in is part of the Starter and Pro plans.' });
+      }
+      if (!isStaffAllowed(req.method, req.path)) {
+        return res.status(403).json({ error: 'Only the shop owner can do that.' });
+      }
+      req.staff = { id: staff.id, name: staff.member_name, email: staff.email };
     }
 
     req.business = business;

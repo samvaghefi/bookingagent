@@ -12,7 +12,8 @@ const { sortServices, cleanLabel, cleanList } = require('./serviceMenu');
 const { isLockedAccount, LOCKED_MESSAGE } = require('./lockedAccounts');
 const bcrypt = require('bcryptjs');
 const { DateTime } = require('luxon');
-const { passwordError } = require('./signupValidation');
+const { passwordError, normalizeEmail } = require('./signupValidation');
+const { planAllowsStaff } = require('./staffAccess');
 const availability = require('./availabilityService');
 const { createCalendarEvent, deleteCalendarEvent, updateCalendarEvent } = require('./calendarService');
 const { sendCustomerSMS, sendCancellationSMS } = require('./notificationService');
@@ -53,7 +54,14 @@ router.get('/api/business', async (req, res) => {
     if (error) throw error;
     // Normalise team_members: merge from barbers if team_members is empty, add role field if missing
     const teamMembers = normalizeTeamMembers(business.team_members || business.barbers);
-    res.json({ business: { ...business, team_members: teamMembers, barbers: teamMembers, account_locked: isLockedAccount(business.email), booking_link_prefix: bookingPagePrefix() } });
+    const out = { ...business, team_members: teamMembers, barbers: teamMembers, account_locked: isLockedAccount(business.email), booking_link_prefix: bookingPagePrefix() };
+    if (req.staff) {
+      ['email', 'billing_email', 'stripe_customer_id', 'stripe_subscription_id', 'subscription_status', 'trial_ends_at'].forEach(k => delete out[k]);
+      out.viewer = { role: 'staff', name: req.staff.name, email: req.staff.email };
+    } else {
+      out.viewer = { role: 'owner', name: business.owner_name || '' };
+    }
+    res.json({ business: out });
   } catch (err) {
     console.error('GET /api/business error:', err.message);
     res.status(500).json({ error: err.message });
@@ -103,6 +111,7 @@ router.put('/api/business', async (req, res) => {
       .single();
 
     if (error) throw error;
+    if (updates.team_members) await removeStaleLogins(req.business.id, updates.team_members);
     res.json({ business });
 
     // Fire-and-forget Vapi prompt rebuild if any Vapi-relevant field changed
@@ -123,6 +132,112 @@ router.put('/api/business', async (req, res) => {
   } catch (err) {
     console.error('PUT /api/business error:', err);
     res.status(500).json({ error: err.message || JSON.stringify(err) });
+  }
+});
+
+// ── Team member sign-ins (Settings → Team) ───────────────────────────────────
+// The owner gives a team member an email + password; the team member can't change
+// them. Staff sessions can't reach these routes (not in staffAccess STAFF_ROUTES).
+
+// Remove sign-ins of people taken off the team (never throws)
+async function removeStaleLogins(businessId, team) {
+  try {
+    const names = new Set((team || []).map(m => String(m.name || '').trim().toLowerCase()));
+    const { data } = await supabase.from('staff_accounts').select('id, member_name').eq('business_id', businessId);
+    const stale = (data || []).filter(a => !names.has(String(a.member_name).trim().toLowerCase())).map(a => a.id);
+    if (stale.length) {
+      await supabase.from('staff_accounts').delete().in('id', stale);
+      console.log(`🔒 Removed ${stale.length} team sign-in(s) for people no longer on the team (${businessId})`);
+    }
+  } catch (err) {
+    console.error('removeStaleLogins error:', err.message);
+  }
+}
+
+const loginOut = a => ({ id: a.id, member_name: a.member_name, email: a.email, last_login_at: a.last_login_at, created_at: a.created_at });
+
+// GET /api/team/logins — who can sign in
+router.get('/api/team/logins', async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('staff_accounts')
+      .select('id, member_name, email, last_login_at, created_at').eq('business_id', req.business.id);
+    if (error) throw error;
+    res.json({ logins: (data || []).map(loginOut), allowed: planAllowsStaff(req.business.plan) });
+  } catch (err) {
+    console.error('GET /api/team/logins error:', err.message);
+    res.status(500).json({ error: 'We could not load team sign-ins. Please try again.' });
+  }
+});
+
+// PUT /api/team/logins { memberName, email, password } — give a team member a sign-in,
+// or change its email and/or password. A new sign-in needs a password. A new password
+// signs them out everywhere.
+router.put('/api/team/logins', async (req, res) => {
+  const body = req.body || {};
+  const memberName = String(body.memberName || '').trim();
+  const email = normalizeEmail(body.email);
+  const password = typeof body.password === 'string' ? body.password : '';
+
+  if (!planAllowsStaff(req.business.plan)) {
+    return res.status(403).json({ error: 'Team member sign-in is part of the Starter and Pro plans.' });
+  }
+  const team = normalizeTeamMembers(req.business.team_members || req.business.barbers);
+  const idx = team.findIndex(m => m.name.trim().toLowerCase() === memberName.toLowerCase());
+  if (idx < 0) return res.status(400).json({ error: 'Pick someone on your team. Save the team first if you just added them.' });
+  if (idx === 0) return res.status(400).json({ error: 'That’s you. You already sign in with your own account.' });
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter their email address.' });
+  if (password) {
+    const pwErr = passwordError(password);
+    if (pwErr) return res.status(400).json({ error: pwErr });
+  }
+
+  try {
+    const { data: existing } = await supabase.from('staff_accounts').select('*')
+      .eq('business_id', req.business.id).eq('member_name', team[idx].name).maybeSingle();
+    if (!existing && !password) return res.status(400).json({ error: 'Set a password for them.' });
+
+    // The email must not belong to a shop owner or another team member
+    const [{ data: owner }, { data: other }] = await Promise.all([
+      supabase.from('businesses').select('id').eq('email', email).maybeSingle(),
+      supabase.from('staff_accounts').select('id').eq('email', email).maybeSingle(),
+    ]);
+    if (owner || (other && (!existing || other.id !== existing.id))) {
+      return res.status(409).json({ error: 'That email already signs in to Bimbly. Use a different one.' });
+    }
+
+    const changes = { email, member_name: team[idx].name };
+    if (password) {
+      changes.password_hash = await bcrypt.hash(password, 10);
+      changes.password_changed_at = new Date().toISOString();
+    }
+    const q = existing
+      ? supabase.from('staff_accounts').update(changes).eq('id', existing.id)
+      : supabase.from('staff_accounts').insert({ ...changes, business_id: req.business.id });
+    const { data: saved, error } = await q.select().single();
+    if (error) {
+      if (error.code === '23505') return res.status(409).json({ error: 'That email already signs in to Bimbly. Use a different one.' });
+      throw error;
+    }
+    console.log(`🔑 Team sign-in ${existing ? 'updated' : 'created'} for ${saved.member_name} (${req.business.id})`);
+    res.json({ login: loginOut(saved) });
+  } catch (err) {
+    console.error('PUT /api/team/logins error:', err.message);
+    res.status(500).json({ error: 'We could not save this sign-in. Please try again.' });
+  }
+});
+
+// DELETE /api/team/logins/:id — take away a team member's sign-in (signs them out)
+router.delete('/api/team/logins/:id', async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('staff_accounts').delete()
+      .eq('id', req.params.id).eq('business_id', req.business.id).select();
+    if (error) throw error;
+    if (!data || !data.length) return res.status(404).json({ error: 'Sign-in not found.' });
+    console.log(`🔒 Team sign-in removed for ${data[0].member_name} (${req.business.id})`);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('DELETE /api/team/logins/:id error:', err.message);
+    res.status(500).json({ error: 'We could not remove this sign-in. Please try again.' });
   }
 });
 
@@ -188,7 +303,7 @@ router.post('/api/bookings', async (req, res) => {
   const time = str(b.time);
   const teamMember = str(b.teamMember);
   const notes = str(b.notes);
-  const bookedBy = str(b.bookedBy);
+  const bookedBy = req.staff ? req.staff.name : str(b.bookedBy); // a team member always books as themselves
 
   if (!customerName || customerName.length > 100) return res.status(400).json({ error: 'Enter the customer’s name.' });
   if (customerPhone && !/^\+?[\d\s\-().]{7,20}$/.test(customerPhone)) return res.status(400).json({ error: 'That phone number doesn’t look right.' });
@@ -201,7 +316,7 @@ router.post('/api/bookings', async (req, res) => {
   const members = normalizeTeamMembers(req.business.team_members || req.business.barbers).map(m => m.name).filter(Boolean);
   const ownerName = req.business.owner_name || '';
   const allowedBookers = new Set([...members, ownerName].filter(Boolean));
-  if (!bookedBy || (allowedBookers.size && !allowedBookers.has(bookedBy))) {
+  if (!bookedBy || (!req.staff && allowedBookers.size && !allowedBookers.has(bookedBy))) {
     return res.status(400).json({ error: 'Pick who is adding this booking.' });
   }
   if (teamMember && members.length && !members.includes(teamMember)) {

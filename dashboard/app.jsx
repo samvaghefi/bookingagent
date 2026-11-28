@@ -418,6 +418,10 @@ const NAV = [
 ];
 
 const PAGE_PARENT = { client: 'clients' };
+const STAFF_PAGES = ['bookings', 'queue', 'clients', 'client'];
+const navFor = staff => staff
+  ? [{ group: 'Your shop', items: NAV[0].items.filter(i => STAFF_PAGES.includes(i.id)) }]
+  : NAV;
 
 function Sidebar({ page, go, business, open, onClose, queueCount }) {
   const active = PAGE_PARENT[page] || page;
@@ -427,12 +431,12 @@ function Sidebar({ page, go, business, open, onClose, queueCount }) {
       {open && <div className="sidebar-scrim" onClick={onClose} aria-hidden="true"></div>}
       <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Main">
         <div className="sidebar-logo">
-          <a href="#/home" aria-label="Dashboard home" onClick={e => { e.preventDefault(); go('home'); }}>
+          <a href={isStaff() ? '#/bookings' : '#/home'} aria-label="Dashboard home" onClick={e => { e.preventDefault(); go(isStaff() ? 'bookings' : 'home'); }}>
             <img src="/dashboard/brand/bimblyai-logo-primary.svg" alt="Bimblyai" width="133" height="32" />
           </a>
         </div>
         <nav className="sidebar-nav">
-          {NAV.map(group => (
+          {navFor(isStaff()).map(group => (
             <React.Fragment key={group.group}>
               <div className="nav-group-label">{group.group}</div>
               {group.items.map(item => (
@@ -451,10 +455,12 @@ function Sidebar({ page, go, business, open, onClose, queueCount }) {
           ))}
         </nav>
         <div className="sidebar-footer">
-          <div className="avatar" aria-hidden="true">{initials(business?.name)}</div>
+          <div className="avatar" aria-hidden="true">{initials(isStaff() ? VIEWER.name : business?.name)}</div>
           <div className="sidebar-biz">
-            <div className="sidebar-biz-name">{business?.name || 'Your business'}</div>
-            {plan && <div className="sidebar-biz-plan">{plan} plan</div>}
+            <div className="sidebar-biz-name">{isStaff() ? VIEWER.name : (business?.name || 'Your business')}</div>
+            {isStaff()
+              ? <div className="sidebar-biz-plan">{business?.name}</div>
+              : plan && <div className="sidebar-biz-plan">{plan} plan</div>}
           </div>
           <button
             className="btn btn--ghost btn--icon btn--sm"
@@ -516,6 +522,9 @@ function StatCard({ icon, label, value, sub }) {
 // ── Bookings table (shared by Home, Bookings, Client profile) ────────────────
 // ── Shop clock: "has this appointment started?" in the shop's time zone ──────
 let SHOP_TZ = null;
+// A team member signed in (not the owner): Bookings, Walk-ins and Clients only. Set by App.
+let VIEWER = { role: 'owner', name: '' };
+const isStaff = () => VIEWER.role === 'staff';
 function shopNow() {
   try {
     const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
@@ -914,7 +923,7 @@ function nextQuarterHour() {
 function AddBookingDialog({ business, onClose, onSaved }) {
   const toast = useToast();
   const members = normalizeTeam(business?.team_members || business?.barbers).map(m => m.name).filter(Boolean);
-  const bookers = [...new Set([...members, business?.owner_name].filter(Boolean))];
+  const bookers = isStaff() ? [VIEWER.name] : [...new Set([...members, business?.owner_name].filter(Boolean))];
   const [services, setServices] = useState(null);
   const [form, setForm] = useState({
     customerName: '', customerPhone: '', customerEmail: '',
@@ -998,11 +1007,13 @@ function AddBookingDialog({ business, onClose, onSaved }) {
               </select>
             </Field>
           )}
-          <Field label="Added by" htmlFor="ab-by" className={members.length > 1 ? '' : 'span-2'}>
-            <select id="ab-by" className="select" value={form.bookedBy} onChange={e => set('bookedBy', e.target.value)}>
-              {bookers.map(m => <option key={m} value={m}>{m}</option>)}
-            </select>
-          </Field>
+          {!isStaff() && (
+            <Field label="Added by" htmlFor="ab-by" className={members.length > 1 ? '' : 'span-2'}>
+              <select id="ab-by" className="select" value={form.bookedBy} onChange={e => set('bookedBy', e.target.value)}>
+                {bookers.map(m => <option key={m} value={m}>{m}</option>)}
+              </select>
+            </Field>
+          )}
           <Field label="Notes" optional htmlFor="ab-notes" className="span-2">
             <input id="ab-notes" className="input" maxLength={500} value={form.notes} onChange={e => set('notes', e.target.value)} />
           </Field>
@@ -1346,7 +1357,7 @@ function BookingsPage({ business, clients, go, initialDate }) {
           <>
             <BookingsTable
               bookings={shown}
-              onDepositAction={onDepositAction}
+              onDepositAction={isStaff() ? undefined : onDepositAction}
               onBookingChange={onBookingChange}
               emptyTitle={q ? 'No matches' : emptyCopy[0]}
               emptySub={q ? 'Try a different name, phone number or service.' : emptyCopy[1]}
@@ -1473,7 +1484,7 @@ function QueuePage({ business, go, onQueueChange }) {
 
       {!business?.queue_enabled && (
         <Notice type="warn">
-          Walk-in check-in is turned off. <button className="btn-link" onClick={() => go('settings', 'walkins')}>Turn it on in Settings</button> to get your QR code.
+          Walk-in check-in is turned off.{isStaff() ? ' The shop owner can turn it on in Settings.' : <> <button className="btn-link" onClick={() => go('settings', 'walkins')}>Turn it on in Settings</button> to get your QR code.</>}
         </Notice>
       )}
 
@@ -1481,7 +1492,7 @@ function QueuePage({ business, go, onQueueChange }) {
         {queue.length === 0 ? (
           <EmptyState icon="queue" title="The line is empty"
             sub="Customers join by scanning your walk-in QR code. You'll see them here with how long they've waited."
-            action={<button className="btn btn--secondary" onClick={() => go('settings', 'walkins')}>Get the QR code</button>} />
+            action={isStaff() ? null : <button className="btn btn--secondary" onClick={() => go('settings', 'walkins')}>Get the QR code</button>} />
         ) : (
           <div className="table-wrap">
             <table className="data-table">
@@ -1505,7 +1516,7 @@ function QueuePage({ business, go, onQueueChange }) {
                       <td><span className={`badge ${entry.status === 'notified' ? 'badge--green' : 'badge--amber'}`}>{entry.status === 'notified' ? 'Notified' : 'Waiting'}</span></td>
                       <td className="col-actions">
                         <div className="table-actions">
-                          {entry.status === 'waiting' && (
+                          {entry.status === 'waiting' && !isStaff() && (
                             <button className="btn btn--primary btn--sm" disabled={!!working} onClick={() => act(entry, 'notify', `Texted ${entry.customer_name}`)}>
                               <Icon name="bell" />{working === 'notify' ? 'Texting…' : 'Notify'}
                             </button>
@@ -1513,10 +1524,15 @@ function QueuePage({ business, go, onQueueChange }) {
                           <button className="btn btn--secondary btn--sm" disabled={!!working} onClick={() => act(entry, 'serve', `${entry.customer_name} marked as served`)}>
                             <Icon name="check" />Served
                           </button>
-                          <button className="btn btn--ghost btn--sm btn--icon" disabled={!!working} title="Remove from line" aria-label={`Remove ${entry.customer_name}`}
-                            onClick={() => act(entry, 'remove', `${entry.customer_name} removed`)}>
-                            <Icon name="x" />
+                          <button className="btn btn--secondary btn--sm" disabled={!!working} onClick={() => act(entry, 'no-show', `${entry.customer_name} marked as a no-show`)}>
+                            <Icon name="alert" />No-show
                           </button>
+                          {!isStaff() && (
+                            <button className="btn btn--ghost btn--sm btn--icon" disabled={!!working} title="Remove from line" aria-label={`Remove ${entry.customer_name}`}
+                              onClick={() => act(entry, 'remove', `${entry.customer_name} removed`)}>
+                              <Icon name="x" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1588,7 +1604,7 @@ function ClientsPage({ clients, setClients, go, initialSearch }) {
           </select>
         )}
         <span className="spacer"></span>
-        {!showForm && <button className="btn btn--primary" onClick={() => setShowForm(true)}><Icon name="plus" />Add client</button>}
+        {!showForm && !isStaff() && <button className="btn btn--primary" onClick={() => setShowForm(true)}><Icon name="plus" />Add client</button>}
       </div>
 
       {showForm && (
@@ -1766,8 +1782,10 @@ function ClientProfilePage({ clientId, setClients, go }) {
                 )}
               </div>
               <div className="row">
-                <button className="btn btn--secondary" onClick={() => setEditing(true)}><Icon name="edit" />Edit</button>
-                <button className="btn btn--danger-outline" onClick={() => setConfirmDel(true)}><Icon name="trash" />Delete</button>
+                {!isStaff() && <>
+                  <button className="btn btn--secondary" onClick={() => setEditing(true)}><Icon name="edit" />Edit</button>
+                  <button className="btn btn--danger-outline" onClick={() => setConfirmDel(true)}><Icon name="trash" />Delete</button>
+                </>}
               </div>
             </div>
             <div className="mini-stats">
@@ -1784,7 +1802,7 @@ function ClientProfilePage({ clientId, setClients, go }) {
       )}
 
       <Card title="Booking history" flush>
-        <BookingsTable bookings={bookings} showCustomer={false} onDepositAction={onDepositAction}
+        <BookingsTable bookings={bookings} showCustomer={false} onDepositAction={isStaff() ? undefined : onDepositAction}
           onBookingChange={updated => setBookings(bs => bs.map(b => b.id === updated.id ? updated : b))}
           emptyTitle="No bookings yet" emptySub="This client's appointments will show up here." />
       </Card>
@@ -2657,6 +2675,13 @@ function TeamSettings({ business, onSaved, go }) {
   const [status, setStatus] = useStatus();
   const [dirty, markSaved] = useDirty(team);
   const atLimit = team.length >= max;
+  // Dashboard sign-ins for team members (Starter and Pro)
+  const [logins, setLogins] = useState(null); // { logins: [...], allowed }
+  const [loginFor, setLoginFor] = useState(null); // team member whose sign-in dialog is open
+  const loadLogins = useCallback(() => api('/api/team/logins').then(setLogins).catch(() => setLogins({ logins: [], allowed: false })), []);
+  useEffect(() => { loadLogins(); }, [loadLogins]);
+  const savedNames = normalizeTeam(business.team_members || business.barbers).map(m => m.name);
+  const loginOf = name => (logins?.logins || []).find(l => l.member_name.toLowerCase() === String(name).toLowerCase());
 
   const update = (i, field, value) => setTeam(t => t.map((m, j) => j === i ? { ...m, [field]: value } : m));
   const add = e => {
@@ -2674,16 +2699,17 @@ function TeamSettings({ business, onSaved, go }) {
       markSaved(team);
       onSaved({ team_members: team, barbers: team });
       setStatus('success', 'Team saved');
+      loadLogins(); // sign-ins of people taken off the team are removed
     } catch (err) {
       setStatus('error', err.message);
     } finally { setSaving(false); }
   };
 
   return (
-    <Card title="Team" description={`Callers can ask for a specific ${words.one} by name. Add a Google Calendar to book straight into someone's calendar.`}
+    <Card title="Team" description={`Callers can ask for a specific ${words.one} by name. Add a Google Calendar to book straight into someone's calendar. Give someone a sign-in to let them see bookings, walk-ins and clients.`}
       flush footer={<SaveFooter saving={saving} status={status} dirty={dirty} onSave={save} label="Save team" />}>
       <div className="list-rows">
-        <div className="list-row list-head team-grid"><span>Name</span><span>Role</span><span>Google Calendar</span><span></span></div>
+        <div className="list-row list-head team-grid"><span>Name</span><span>Role</span><span>Google Calendar</span><span>Dashboard sign-in</span><span></span></div>
         {team.length === 0 && <div className="list-empty">No {words.many} added yet.</div>}
         {team.map((m, i) => (
           <div key={i} className="list-row team-grid">
@@ -2698,6 +2724,22 @@ function TeamSettings({ business, onSaved, go }) {
             </select>
             <input className="input team-cal" type="email" placeholder="name@gmail.com (optional)" aria-label={`Google Calendar for ${m.name}`}
               value={m.calendarId || ''} onChange={e => update(i, 'calendarId', e.target.value)} />
+            <div className="team-login">
+              {i === 0 ? <span className="muted">Your own account</span>
+                : !logins ? <span className="muted">…</span>
+                : !logins.allowed ? <span className="muted">Starter and Pro</span>
+                : !savedNames.includes(m.name) ? <span className="muted">Save the team first</span>
+                : loginOf(m.name) ? (
+                  <button type="button" className="team-login-on" onClick={() => setLoginFor(m)} aria-label={`Change sign-in for ${m.name}`}>
+                    <span className="team-login-email">{loginOf(m.name).email}</span>
+                    <span className="team-login-edit"><Icon name="edit" />Change</span>
+                  </button>
+                ) : (
+                  <button type="button" className="btn btn--secondary btn--sm" onClick={() => setLoginFor(m)}>
+                    <Icon name="plus" />Give sign-in
+                  </button>
+                )}
+            </div>
             <div className="list-actions">
               {i !== 0 && (
                 <button className="btn btn--ghost btn--sm btn--icon" title="Remove" aria-label={`Remove ${m.name}`} onClick={() => setTeam(t => t.filter((_, j) => j !== i))}>
@@ -2719,14 +2761,80 @@ function TeamSettings({ business, onSaved, go }) {
         ) : (
           <form className="list-row list-row--add team-grid" onSubmit={add}>
             <input className="input team-add-name" placeholder={`Add a ${words.one} by name`} aria-label={`New ${words.one} name`} value={newName} onChange={e => setNewName(e.target.value)} />
-            <span></span>
+            <span></span><span className="team-add-gap"></span>
             <div className="list-actions">
               <button type="submit" className="btn btn--secondary btn--sm" disabled={!newName.trim()}><Icon name="plus" />Add</button>
             </div>
           </form>
         )}
       </div>
+      {loginFor && <TeamLoginDialog member={loginFor} login={loginOf(loginFor.name)} onClose={() => setLoginFor(null)} onChanged={loadLogins} />}
     </Card>
+  );
+}
+
+// Give a team member a dashboard sign-in, or change / remove it. They sign in with
+// this email and password and can't change either themselves.
+function TeamLoginDialog({ member, login, onClose, onChanged }) {
+  const toast = useToast();
+  const guess = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(member.calendarId || '') ? member.calendarId : '';
+  const [email, setEmail] = useState(login?.email || guess);
+  const [password, setPassword] = useState('');
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [confirmRemove, setConfirmRemove] = useState(false);
+
+  const save = async e => {
+    e && e.preventDefault();
+    setError(''); setBusy(true);
+    try {
+      await api('/api/team/logins', { method: 'PUT', body: JSON.stringify({ memberName: member.name, email, password }) });
+      toast(login ? `Sign-in updated for ${member.name}` : `${member.name} can now sign in`);
+      onChanged(); onClose();
+    } catch (err) { setError(err.message); setBusy(false); }
+  };
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await api(`/api/team/logins/${login.id}`, { method: 'DELETE' });
+      toast(`${member.name} can no longer sign in`);
+      onChanged(); onClose();
+    } catch (err) { setError(err.message); setBusy(false); setConfirmRemove(false); }
+  };
+
+  if (confirmRemove) {
+    return (
+      <ConfirmDialog title={`Remove ${member.name}'s sign-in?`} confirmLabel="Remove sign-in" busy={busy}
+        onCancel={() => setConfirmRemove(false)} onConfirm={remove}>
+        <p>They're signed out right away and can't sign in again until you give them a new sign-in. Their bookings stay as they are.</p>
+      </ConfirmDialog>
+    );
+  }
+
+  return (
+    <Modal title={login ? `${member.name}'s sign-in` : `Give ${member.name} a sign-in`} onClose={onClose} actions={<>
+      {login && <button type="button" className="btn btn--danger-outline team-login-remove" onClick={() => setConfirmRemove(true)} disabled={busy}>Remove sign-in</button>}
+      <button type="button" className="btn btn--secondary" onClick={onClose} disabled={busy}>Cancel</button>
+      <button type="submit" form="team-login-form" className="btn btn--primary" disabled={busy}>{busy ? 'Saving…' : login ? 'Save' : 'Give sign-in'}</button>
+    </>}>
+      <p>{member.name} will see the whole shop's bookings, walk-ins and clients. They can add, cancel and reassign bookings and mark them completed or no-show. They can't change settings, billing or their own sign-in.</p>
+      <form id="team-login-form" className="stack team-login-form" style={{ gap: 14 }} onSubmit={save}>
+        <Field label="Email (their username)" htmlFor="tl-email">
+          <input id="tl-email" className="input" type="email" autoComplete="off" required value={email} onChange={e => setEmail(e.target.value)} />
+        </Field>
+        <Field label={login ? 'New password' : 'Password'} optional={!!login} htmlFor="tl-pw"
+          hint={login ? 'Leave blank to keep their current password. A new password signs them out.' : '8 or more characters with a capital letter, a number and a special character.'}>
+          <div className="input-with-button">
+            <input id="tl-pw" className="input" type={show ? 'text' : 'password'} autoComplete="new-password" required={!login}
+              value={password} onChange={e => setPassword(e.target.value)} />
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setShow(v => !v)} aria-pressed={show}>{show ? 'Hide' : 'Show'}</button>
+          </div>
+        </Field>
+        <p className="muted team-login-note">Share these with {member.name} yourself. They sign in at the usual Bimbly sign-in page.</p>
+        {error && <Notice type="error">{error}</Notice>}
+      </form>
+    </Modal>
   );
 }
 
@@ -3626,7 +3734,7 @@ function App() {
       return;
     }
     setAuthed(true);
-    api('/api/business').then(d => setBusiness(d.business || d)).catch(() => {});
+    api('/api/business').then(d => setBusiness(d.business || d)).catch(() => setBusiness({}));
     api('/api/clients').then(d => setClients(d.clients || [])).catch(() => {});
   }, []);
 
@@ -3652,11 +3760,14 @@ function App() {
 
   const onBusinessUpdated = useCallback(patch => setBusiness(b => ({ ...(b || {}), ...patch })), []);
 
-  if (!authed) return <div className="loading-screen"><div className="spinner"></div></div>;
+  // Wait for the shop (and who is signed in) so a team member never opens an owner page
+  if (!authed || !business) return <div className="loading-screen"><div className="spinner"></div></div>;
 
   const { page, sub } = route;
-  const known = TITLES[page] ? page : 'home';
-  if (business && business.timezone) SHOP_TZ = business.timezone;
+  if (business.timezone) SHOP_TZ = business.timezone;
+  VIEWER = business.viewer || { role: 'owner', name: '' };
+  let known = TITLES[page] ? page : 'home';
+  if (isStaff() && !STAFF_PAGES.includes(known)) known = 'bookings';
 
   return (
     <div className="app-layout">

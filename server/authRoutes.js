@@ -1,4 +1,5 @@
 const express = require('express');
+const { planAllowsStaff, staffToken } = require('./staffAccess');
 const { google } = require('googleapis');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
@@ -336,7 +337,7 @@ router.get('/auth/forgot-password-page', (req, res) => {
   ${LOGO}
   <div class="card">
     <h1>Forgot your password?</h1>
-    <p class="sub">Enter your email and we'll send you a link to reset your password.</p>
+    <p class="sub">Enter your email and we'll send you a link to reset your password. Team members: ask your shop owner to set a new password for you.</p>
     <form id="form">
       <div class="field">
         <label for="email">Email address</label>
@@ -390,6 +391,22 @@ router.get('/auth/forgot-password-page', (req, res) => {
 
 // ── Email / password auth routes ─────────────────────────────────────────────
 
+// Team member sign-in (staff_accounts). Same "Invalid email or password" for every
+// failure, so the form doesn't reveal which emails exist.
+async function staffLogin(email, password, res) {
+  const invalid = () => res.status(401).json({ error: 'Invalid email or password' });
+  const { data: staff } = await supabase.from('staff_accounts').select('*').eq('email', email).maybeSingle();
+  if (!staff || !(await bcrypt.compare(password, staff.password_hash))) return invalid();
+  const { data: business } = await supabase.from('businesses').select('id, name, plan').eq('id', staff.business_id).single();
+  if (!business) return invalid();
+  if (!planAllowsStaff(business.plan)) {
+    return res.status(403).json({ error: `Team member sign-in is part of the Starter and Pro plans. Ask ${business.name} to upgrade.` });
+  }
+  await supabase.from('staff_accounts').update({ last_login_at: new Date().toISOString() }).eq('id', staff.id);
+  console.log(`✅ Team member login: ${staff.member_name} at ${business.name}`);
+  return res.json({ token: staffToken(staff) });
+}
+
 // POST /auth/login — email + password → JWT
 router.post('/auth/login', async (req, res) => {
   const email = normalizeEmail(req.body.email);
@@ -406,7 +423,8 @@ router.post('/auth/login', async (req, res) => {
       .single();
 
     if (error || !business) {
-      return res.status(401).json({ error: 'Invalid email or password' });
+      // Not a shop owner: maybe a team member the owner gave a sign-in (Settings → Team)
+      return staffLogin(email, password, res);
     }
 
     if (!business.password_hash) {

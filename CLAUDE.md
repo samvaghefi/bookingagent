@@ -161,6 +161,15 @@ SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_
 - Put user/shop text into HTML only via escapeHtml(); JSON into <script> via jsonForScript()
 - The old unauthenticated calendar links (/auth/google?businessId=, /connect-calendar/:id) were removed; the Google callback only accepts signed 'cal.' / dashboard / signup states
 
+## Team member sign-ins (Starter and Pro)
+- staff_accounts (scripts/migrations/add-staff-accounts.sql, applied 2026-11-28): business_id, member_name (links to businesses.team_members by name), email (lowercase, unique across all staff), password_hash, password_changed_at, last_login_at. RLS on, server only
+- Owner: Settings → Team → "Dashboard sign-in" column → TeamLoginDialog (email = their username, password set by the owner). GET/PUT /api/team/logins, DELETE /api/team/logins/:id. Not for team member #1 (the owner). An email used by a shop owner or another team member → 409. Saving the team without someone deletes their sign-in (removeStaleLogins)
+- Sign-in: POST /auth/login checks businesses first, then staff_accounts (staffLogin in authRoutes.js). Shop not on Starter/Pro → 403. Forgot password sends nothing for staff (page says to ask the owner). No Google sign-in for staff
+- Session JWT { businessId, staffId, role: 'staff', pwv }. authMiddleware: sign-in still exists, same shop, pwv = password_changed_at (a new password signs them out), plan Starter/Pro, then DENY BY DEFAULT: only STAFF_ROUTES in server/staffAccess.js (bookings list/add/cancel/status/assign, services GET, clients GET, queue GET/serve/no-show, business GET); everything else 403. New routes are owner-only unless added there (tests/unit/staffAccess.test.js lists every route). Sets req.staff { id, name, email }. Tokens with a `purpose` (calendar connect, reset) are never sessions
+- GET /api/business returns viewer { role: 'staff'|'owner', name }; staff don't get email/billing/Stripe fields. POST /api/bookings by staff: booked_by is always their name
+- Dashboard: VIEWER/isStaff() set in App from viewer; waits for /api/business before rendering. Staff see Bookings, Walk-ins, Clients only (other hashes open Bookings); no Added by picker, no deposit charge/waive, clients view only (no add/edit/delete), Walk-ins: Served and No-show (no Notify/Remove, no settings links)
+- Not built: a log of which team member changed what (only booked_by on new bookings)
+
 ## Dashboard SPA
 - Served at GET /dashboard → dashboard/index.html
 - Static assets at /dashboard/style.css and /dashboard/app.jsx; API_BASE is window.location.origin (same server)
@@ -168,6 +177,7 @@ SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_
 - Every settings form saves from the card footer (SaveFooter, bottom right, status message on the left). Use api() so server errors are shown; never report success without res.ok. No alert()/confirm(): use toasts (useToast) and ConfirmDialog
 - Token handling: reads ?token= on load, strips from URL, redirects to /auth/dashboard/login if missing (or on 401)
 - Hash routing: #/home, #/bookings, #/queue, #/clients[/search], #/client/<id>, #/settings/<tab>, #/billing, #/onboarding (refresh and back button work)
+- Walk-ins page: Notify (owner), Served, No-show, Remove (owner)
 - Screens: Home (greeting, stats, day book with a date picker (DateNav: ‹ date › Today; today uses analytics, other days GET /api/bookings?date=, cancelled hidden; "Open in Bookings" → #/bookings/<date>), right column: walk-ins, busiest days, popular services, recent bookings (GET /api/bookings?sort=recent = newest made first)), Bookings (filters + date picker; #/bookings/YYYY-MM-DD opens that day), Bookings (Upcoming/Today/7/30 days + search), Walk-ins, Clients + profile, Settings tabs (Business, Hours, Calendar, Services, Team, Booking page, Deposits, Walk-ins, Account), Billing, Setup wizard
 - Settings → Calendar: Google Calendar connect/disconnect, week view (hours, bookings, blocked time, Google busy; click an empty time to block it), blocked time list + add/edit dialog (one time or every week, all day or times, whole shop or one team member)
 - Mobile (<768px): sidebar becomes a slide-out menu from the top bar button

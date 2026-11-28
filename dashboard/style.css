@@ -445,7 +445,7 @@ tr.is-cancelled > td:not(.col-actions), li.daybook-row.is-cancelled > :not(.dayb
 .svc-group { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-top: 14px; padding-bottom: 8px; background: var(--tint); }
 .svc-group-name { font-family: var(--f-display); font-size: 15px; font-weight: 700; color: var(--graphite); }
 .svc-group-count { font-size: 13px; color: var(--graphite-2); }
-.team-grid { grid-template-columns: minmax(0, 1fr) 180px minmax(0, 1.1fr) 92px; }
+.team-grid { grid-template-columns: minmax(0, 1.25fr) 170px minmax(0, 1fr) minmax(0, 0.9fr) 52px; }
 .hours-grid-row { grid-template-columns: 130px 64px minmax(0, 1fr); min-height: 62px; }
 .hours-times { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .hours-times .input { width: 140px; }
@@ -637,7 +637,9 @@ tr.is-cancelled > td:not(.col-actions), li.daybook-row.is-cancelled > :not(.dayb
   .plans-grid { grid-template-columns: 1fr; }
   .team-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .team-grid .team-cal { grid-column: 1 / 2; }
-  .team-grid .list-actions { grid-column: 2 / 3; }
+  .team-grid .team-login { grid-column: 2 / 3; }
+  .team-grid .list-actions { grid-column: 1 / -1; }
+  .team-grid .team-add-gap { display: none; }
   .team-grid.list-head { display: none; }
 }
 @media (max-width: 768px) {
@@ -667,7 +669,7 @@ tr.is-cancelled > td:not(.col-actions), li.daybook-row.is-cancelled > :not(.dayb
   .svc-grid.list-head { display: none; }
   .svc-cats { grid-template-columns: 1fr; }
   .team-grid { grid-template-columns: 1fr; }
-  .team-grid .team-cal, .team-grid .list-actions, .team-add-name { grid-column: auto; }
+  .team-grid .team-cal, .team-grid .team-login, .team-grid .list-actions, .team-add-name { grid-column: auto; }
   .list-actions { justify-content: flex-start; }
   .hours-grid-row { grid-template-columns: 1fr auto; row-gap: 8px; }
   .block-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px; }
@@ -730,3 +732,26 @@ tr.is-cancelled > td:not(.col-actions), li.daybook-row.is-cancelled > :not(.dayb
 .assign-sub { font-size: 13px; color: var(--graphite-3); }
 .assign-option .badge { flex-shrink: 0; }
 .modal .notice--warn { margin-top: 10px; }
+
+/* Team member dashboard sign-ins (Settings → Team) */
+.team-login { min-width: 0; display: flex; align-items: center; }
+.team-login .muted { font-size: 13px; }
+.team-login-on {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; max-width: 100%;
+  padding: 4px 8px; margin-left: -8px; border: 0; border-radius: var(--r-sm); background: none; cursor: pointer; text-align: left; font: inherit;
+}
+.team-login-on:hover { background: var(--tint); }
+.team-login-on:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.team-login-email { color: var(--graphite); font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-login-edit { display: inline-flex; align-items: center; gap: 4px; color: var(--ink); font-size: 13px; font-weight: 700; }
+.team-login-edit svg { width: 13px; height: 13px; }
+.input-with-button { display: flex; gap: 8px; align-items: center; }
+.input-with-button .input { flex: 1; min-width: 0; }
+.team-login-form { margin-top: 16px; }
+.team-login-note { font-size: 13px; }
+.modal:has(.team-login-form) { max-width: 480px; }
+.modal-actions .team-login-remove { margin-right: auto; }
+@media (max-width: 480px) {
+  .modal-actions:has(.team-login-remove) { flex-wrap: wrap; }
+  .modal-actions .team-login-remove { width: 100%; order: 3; }
+}
