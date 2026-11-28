@@ -128,8 +128,9 @@ const BOOKING_TOOL = {
         preferredBarber: { type: 'string', description: 'The team member the caller chose; empty for no preference.' },
         specialRequests: { type: 'string', description: 'Notes for the appointment, or "none".' },
         callbackNumber: { type: 'string', description: 'Best number to reach them, if different from customerPhone.' },
-        isNewCustomer: { type: 'boolean', description: 'True if this is their first visit.' },
-        serviceCount: { type: 'number', description: 'Number of services in this visit (1 if just one).' },
+        // Text, not boolean/number: with these two typed fields the model's arguments kept arriving empty
+        isNewCustomer: { type: 'string', description: '"yes" if this is their first visit, otherwise "no".' },
+        serviceCount: { type: 'string', description: 'How many services in this visit, e.g. "1".' },
       },
       required: ['customerName', 'customerPhone', 'service', 'appointmentDate', 'appointmentTime'],
     },

@@ -176,3 +176,15 @@ describe('time/date conversion helpers (indirect)', () => {
     expect(extractFromToolCall(args).date).toBe('2026-12-01');
   });
 });
+
+describe('extractFromToolCall: serviceCount and isNewCustomer arrive as text', () => {
+  const { extractFromToolCall } = require('../../server/bookingService');
+  test('text values are read', () => {
+    expect(extractFromToolCall({ serviceCount: '2', isNewCustomer: 'yes' })).toMatchObject({ serviceCount: 2, isNewCustomer: true });
+    expect(extractFromToolCall({ serviceCount: 'one', isNewCustomer: 'no' })).toMatchObject({ serviceCount: 1, isNewCustomer: false });
+  });
+  test('old number/boolean values and missing ones still work', () => {
+    expect(extractFromToolCall({ serviceCount: 3, isNewCustomer: true })).toMatchObject({ serviceCount: 3, isNewCustomer: true });
+    expect(extractFromToolCall({})).toMatchObject({ serviceCount: 1, isNewCustomer: false });
+  });
+});

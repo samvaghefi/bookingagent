@@ -45,14 +45,15 @@ async function sendCustomerSMS(business, booking) {
 // Overloaded:
 //   sendOwnerEmail(business, booking)          — new booking notification
 //   sendOwnerEmail(business, subject, text)    — admin/system alert
-async function sendOwnerEmail(business, bookingOrSubject, alertText) {
+async function sendOwnerEmail(business, bookingOrSubject, alertText, { toShop = false } = {}) {
   try {
     let msg;
 
     if (typeof bookingOrSubject === 'string') {
       // Admin alert mode
       msg = {
-        to: 'hello@bimblyai.com',
+        // Admin alert to Bimbly; with toShop the shop owner gets it too (e.g. a caller to follow up)
+        to: toShop && business.email ? [business.email, 'hello@bimblyai.com'] : 'hello@bimblyai.com',
         from: FROM,
         subject: bookingOrSubject,
         text: alertText || '',

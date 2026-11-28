@@ -65,9 +65,9 @@ function extractFromToolCall(toolCallArgs) {
     date: toolCallArgs.appointmentDate,   // already YYYY-MM-DD
     time: toolCallArgs.appointmentTime,   // already HH:MM
     specialRequests: toolCallArgs.specialRequests || null,
-    serviceCount: toolCallArgs.serviceCount || 1,
+    serviceCount: Math.max(1, parseInt(toolCallArgs.serviceCount, 10) || 1),
     preferredBarber: toolCallArgs.preferredBarber || null,
-    isNewCustomer: toolCallArgs.isNewCustomer || false
+    isNewCustomer: toolCallArgs.isNewCustomer === true || /^(y|yes|true|new|first)/i.test(String(toolCallArgs.isNewCustomer || ''))
   };
 }
 

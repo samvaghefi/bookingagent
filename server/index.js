@@ -456,7 +456,19 @@ app.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => {
           incomplete = null;
         } else {
           console.log(`🚫 bookAppointment called with missing fields (attempt ${attempts}), not saved:`, JSON.stringify(toolCallArgs));
-          results.push({ toolCallId: toolCall.id, result: incomplete });
+          let reply = incomplete;
+          if (attempts >= 5) {
+            // Stuck: stop the loop so the call doesn't end in silence. The shop has the caller's number.
+            reply = 'NOT BOOKED, and do NOT call bookAppointment again on this call. Tell the caller you have their details and the shop will call or text them shortly to confirm the appointment. Then ask if there is anything else, and say goodbye.';
+            if (attempts === 5) {
+              sendOwnerEmail(business, `Call needs a follow-up: ${business.name}`,
+                `The AI receptionist could not complete a booking on a call.\n\nCaller: ${bookingData.name || 'unknown'}\nPhone: ${bookingData.customerPhone || phoneNumber || 'unknown'}\nService: ${bookingData.service || 'unknown'}\nDate: ${bookingData.date || 'unknown'}  Time: ${bookingData.time || 'unknown'}\nTeam member: ${bookingData.preferredBarber || 'any'}\nVapi call: ${callId || 'n/a'}\n\nPlease contact them to confirm.`, { toShop: true }).catch(() => {});
+            }
+          } else if (!bookingData.date || !bookingData.time || !bookingData.service) {
+            // checkAvailability's arguments arrive reliably; a specific-time check is remembered for this call
+            reply += ' If you cannot fill in the arguments, first call checkAvailability with the exact date, time (HH:MM), service and team member the caller chose, then call bookAppointment again.';
+          }
+          results.push({ toolCallId: toolCall.id, result: reply });
           return res.status(200).json({ results });
         }
       }
