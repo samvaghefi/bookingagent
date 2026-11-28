@@ -95,6 +95,39 @@ async function getCalendarClient(business) {
 }
 
 // Create calendar event for a booking in the shop's connected calendar
+// Title and notes of a booking's calendar event (shared by create and update)
+function eventText(booking) {
+  const services = Array.isArray(booking.service_ids) ? booking.service_ids : [booking.service_ids].filter(Boolean);
+  return {
+    summary: `${services.join(' & ') || 'Appointment'} - ${booking.customer_name}`,
+    description: `
+Customer: ${booking.customer_name}
+Phone: ${booking.customer_phone}
+Service: ${services.join(' & ')}
+Special Requests: ${booking.special_requests || 'None'}
+Team member: ${booking.preferred_barber || 'No preference'}
+New Customer: ${booking.is_new_customer ? 'Yes' : 'No'}
+
+Booked by Bimbly
+    `.trim(),
+  };
+}
+
+// Rewrite the event's title and notes after the booking changed (e.g. a new team member).
+// No event yet → creates one. Never throws.
+async function updateCalendarEvent(business, booking) {
+  if (!business.google_access_token || !business.google_refresh_token) return false;
+  if (!booking.google_calendar_event_id) return !!(await createCalendarEvent(business, booking));
+  try {
+    const calendar = await getCalendarClient(business);
+    await calendar.events.patch({ calendarId: 'primary', eventId: booking.google_calendar_event_id, resource: eventText(booking) });
+    return true;
+  } catch (err) {
+    console.warn('⚠️  Could not update calendar event:', err.message);
+    return false;
+  }
+}
+
 async function createCalendarEvent(business, booking) {
   try {
     if (!business.google_access_token || !business.google_refresh_token) {
@@ -112,20 +145,8 @@ async function createCalendarEvent(business, booking) {
       return null;
     }
     const end = start.plus({ minutes: booking.duration_minutes || 30 });
-    const services = Array.isArray(booking.service_ids) ? booking.service_ids : [booking.service_ids].filter(Boolean);
-
     const event = {
-      summary: `${services.join(' & ') || 'Appointment'} - ${booking.customer_name}`,
-      description: `
-Customer: ${booking.customer_name}
-Phone: ${booking.customer_phone}
-Service: ${services.join(' & ')}
-Special Requests: ${booking.special_requests || 'None'}
-Team member: ${booking.preferred_barber || 'No preference'}
-New Customer: ${booking.is_new_customer ? 'Yes' : 'No'}
-
-Booked by Bimbly
-      `.trim(),
+      ...eventText(booking),
       start: { dateTime: start.toISO(), timeZone: tz },
       end: { dateTime: end.toISO(), timeZone: tz },
       // Lets the availability check skip events Bimbly created for its own bookings
@@ -191,6 +212,7 @@ async function deleteCalendarEvent(business, eventId) {
 
 module.exports = {
   deleteCalendarEvent,
+  updateCalendarEvent,
   getAuthUrl,
   getTokensFromCode,
   getPrimaryCalendarEmail,

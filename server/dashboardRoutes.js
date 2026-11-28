@@ -14,7 +14,7 @@ const bcrypt = require('bcryptjs');
 const { DateTime } = require('luxon');
 const { passwordError } = require('./signupValidation');
 const availability = require('./availabilityService');
-const { createCalendarEvent, deleteCalendarEvent } = require('./calendarService');
+const { createCalendarEvent, deleteCalendarEvent, updateCalendarEvent } = require('./calendarService');
 const { sendCustomerSMS, sendCancellationSMS } = require('./notificationService');
 const { maybeScheduleReminder } = require('./reminderService');
 const { phoneKey, phoneVariants, toE164, ensureClient, sameName, bookingsByClient, statsByClient } = require('./clientService');
@@ -1077,6 +1077,79 @@ router.post('/api/bookings/:id/status', async (req, res) => {
   } catch (err) {
     console.error('POST /api/bookings/:id/status error:', err.message);
     res.status(500).json({ error: 'We could not update this booking. Please try again.' });
+  }
+});
+
+// ── Assign / reassign a booking's team member ────────────────────────────────
+const isCancelledStatus = s => ['cancelled', 'canceled'].includes(String(s || '').toLowerCase());
+async function ownBooking(req) {
+  const { data, error } = await supabase.from('bookings').select('*')
+    .eq('id', req.params.id).eq('business_id', req.business.id).single();
+  return error ? null : data;
+}
+const conflictText = (name, c) => {
+  if (!c) return '';
+  if (c.type === 'booking') return `${name} already has ${c.name || 'a booking'} at ${DateTime.fromFormat(c.start, 'HH:mm').toFormat('h:mm a')}.`;
+  if (c.type === 'blocked') return `${name} has blocked time then${c.note ? ` (${c.note})` : ''}.`;
+  return `${name} is busy on their Google Calendar then.`;
+};
+// Same, for a line under the person's name in a list
+const conflictShort = c => {
+  if (!c) return '';
+  if (c.type === 'booking') return `Has ${c.name || 'a booking'} at ${DateTime.fromFormat(c.start, 'HH:mm').toFormat('h:mm a')}`;
+  if (c.type === 'blocked') return `Blocked time${c.note ? ` (${c.note})` : ''}`;
+  return 'Busy on Google Calendar';
+};
+
+// GET /api/bookings/:id/assign-options: each team member, whether they do the
+// service and whether they're free at the booking's time
+router.get('/api/bookings/:id/assign-options', async (req, res) => {
+  try {
+    const booking = await ownBooking(req);
+    if (!booking) return res.status(404).json({ error: 'Booking not found.' });
+    const { members } = await availability.assignOptions(req.business, booking);
+    res.json({ members: members.map(m => ({ ...m, conflictText: conflictText(m.name, m.conflict), conflictShort: conflictShort(m.conflict) })) });
+  } catch (err) {
+    console.error('GET /api/bookings/:id/assign-options error:', err.message);
+    res.status(500).json({ error: 'We could not load the team. Please try again.' });
+  }
+});
+
+// POST /api/bookings/:id/assign { teamMember, force } — give the booking to a team
+// member (also for "no preference" bookings). Someone busy or who doesn't do the
+// service → 409 { reason } unless force. Updates the Google Calendar event.
+router.post('/api/bookings/:id/assign', async (req, res) => {
+  const wanted = String((req.body && req.body.teamMember) || '').trim();
+  if (!wanted) return res.status(400).json({ error: 'Pick a team member.' });
+  try {
+    const booking = await ownBooking(req);
+    if (!booking) return res.status(404).json({ error: 'Booking not found.' });
+    if (isCancelledStatus(booking.status)) return res.status(409).json({ error: 'This booking was cancelled. Restore it first.' });
+
+    const { members } = await availability.assignOptions(req.business, booking);
+    const member = members.find(m => m.name.toLowerCase() === wanted.toLowerCase());
+    if (!member) return res.status(400).json({ error: 'Pick a team member from your team.' });
+    if (member.current) return res.status(400).json({ error: `This booking is already with ${member.name}.` });
+    if (!req.body.force) {
+      if (!member.canDo) return res.status(409).json({ reason: 'member_not_eligible', error: `${member.name} doesn't do this service (Settings → Services).` });
+      if (member.conflict) return res.status(409).json({ reason: 'member_busy', error: conflictText(member.name, member.conflict) });
+    }
+
+    const { data: updated, error: upErr } = await supabase.from('bookings')
+      .update({ preferred_barber: member.name }).eq('id', booking.id).select().single();
+    if (upErr) throw upErr;
+
+    // Calendar event shows the new team member (never blocks the change)
+    Promise.resolve().then(async () => {
+      const { data: business } = await supabase.from('businesses').select('*').eq('id', req.business.id).single();
+      if (business && business.google_access_token) await updateCalendarEvent(business, updated);
+    }).catch(() => {});
+
+    console.log(`👤 Booking ${booking.id}: ${booking.preferred_barber || 'no preference'} → ${member.name}${req.body.force ? ' (forced)' : ''}`);
+    res.json({ booking: updated, from: booking.preferred_barber || null });
+  } catch (err) {
+    console.error('POST /api/bookings/:id/assign error:', err.message);
+    res.status(500).json({ error: 'We could not change the team member. Please try again.' });
   }
 });
 

@@ -35,7 +35,7 @@ async function api(path, options = {}) {
   }
   let data = {};
   try { data = await res.json(); } catch {}
-  if (!res.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong. Please try again.'), { status: res.status, data });
   return data;
 }
 
@@ -612,7 +612,7 @@ const isDone = b => ['completed', 'no-show', 'no_show'].includes(String(b.status
 const isNoShow = b => ['no-show', 'no_show'].includes(String(b.status || '').toLowerCase());
 const isWalkInRow = b => String(b.id || '').startsWith('walkin-') || String(b.status || '').toLowerCase() === 'walk-in';
 
-function BookingActions({ booking, onChange, onCancelClick }) {
+function BookingActions({ booking, onChange, onCancelClick, onAssignClick }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   if (!booking.appointment_date || isWalkInRow(booking)) return null;
@@ -632,13 +632,106 @@ function BookingActions({ booking, onChange, onCancelClick }) {
   const noShow = { label: 'Mark as no-show', icon: 'alert', onSelect: () => mark('no-show') };
   const undo = { label: 'Undo: back to booked', icon: 'refresh', onSelect: () => mark('confirmed') };
 
+  // Give the booking to someone (or someone else); not on cancelled bookings
+  const assign = onAssignClick && {
+    label: booking.preferred_barber ? 'Reassign team member…' : 'Assign team member…',
+    icon: 'users', onSelect: () => onAssignClick(booking),
+  };
+
   let items;
   if (isCancelled(booking)) items = [{ label: 'Restore booking', icon: 'refresh', onSelect: () => mark('confirmed') }];
   else if (isDone(booking)) items = [isNoShow(booking) ? { ...completed, label: 'Change to completed' } : { ...noShow, label: 'Change to no-show' }, undo];
   else if (hasStarted(booking)) items = [completed, noShow, 'divider', cancel];
   else items = [cancel];
+  if (assign && !isCancelled(booking)) items = [assign, items[0] === cancel ? 'divider' : null, ...items].filter(Boolean);
 
   return <ActionMenu label={`Actions for ${who}, ${fmtDay(booking.appointment_date)} ${fmtTime(booking.appointment_time)}`} items={items} busy={busy} />;
+}
+
+// Assign or reassign a booking's team member. Lists the team with who's free and
+// who does the service; picking someone busy or not qualified asks to confirm.
+function AssignMemberDialog({ booking, onClose, onAssigned }) {
+  const toast = useToast();
+  const [members, setMembers] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [pick, setPick] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [warning, setWarning] = useState(''); // server said busy / not qualified: confirm to go ahead
+
+  useEffect(() => {
+    api(`/api/bookings/${booking.id}/assign-options`)
+      .then(d => {
+        setMembers(d.members || []);
+        const first = (d.members || []).find(m => !m.current && m.canDo && !m.conflict);
+        if (first) setPick(first.name);
+      })
+      .catch(err => setLoadError(err.message));
+  }, [booking.id]);
+
+  const chosen = (members || []).find(m => m.name === pick);
+  const needsForce = !!warning || (chosen && (!chosen.canDo || chosen.conflict));
+
+  const save = async () => {
+    if (!pick) return;
+    setBusy(true);
+    try {
+      const d = await api(`/api/bookings/${booking.id}/assign`, { method: 'POST', body: JSON.stringify({ teamMember: pick, force: needsForce }) });
+      onAssigned(d.booking);
+      toast(`${booking.customer_name || 'Booking'} is now with ${d.booking.preferred_barber}`);
+      onClose();
+    } catch (err) {
+      if (err.status === 409) setWarning(err.message); else toast(err.message, 'error');
+      setBusy(false);
+    }
+  };
+
+  const status = m => {
+    if (m.current) return { text: 'Has this booking now', cls: 'badge--blue' };
+    if (!m.canDo) return { text: "Doesn't do this service", cls: 'badge--amber' };
+    if (m.conflict) return { text: 'Busy', cls: 'badge--amber' };
+    return { text: 'Free', cls: 'badge--green' };
+  };
+
+  const title = booking.preferred_barber ? 'Reassign team member' : 'Assign team member';
+  return (
+    <Modal title={title} onClose={onClose} actions={<>
+      <button className="btn btn--secondary" onClick={onClose} disabled={busy}>Cancel</button>
+      <button className="btn btn--primary" onClick={save} disabled={busy || !pick || !members || chosen?.current}>
+        {busy ? 'Saving…' : needsForce ? 'Assign anyway' : 'Assign'}
+      </button>
+    </>}>
+      <p>
+        <strong>{booking.customer_name || 'This customer'}</strong>, {fmtServices(booking.service_ids) || 'appointment'} on {fmtDate(booking.appointment_date, { weekday: 'long', month: 'long', day: 'numeric' })} at {fmtTime(booking.appointment_time)}.
+        {' '}{booking.preferred_barber ? <>Now with <strong>{booking.preferred_barber}</strong>.</> : 'No team member chosen yet.'}
+      </p>
+      {loadError && <div className="notice notice--error" role="alert">{loadError}</div>}
+      {!members && !loadError && <p className="assign-loading">Checking who's free…</p>}
+      {members && !members.length && <div className="notice">Add team members in Settings → Team first.</div>}
+      {members && members.length > 0 && (
+        <div className="assign-list" role="radiogroup" aria-label="Team member">
+          {members.map(m => {
+            const st = status(m);
+            return (
+              <label key={m.name} className={`assign-option ${pick === m.name ? 'is-picked' : ''} ${m.current ? 'is-current' : ''}`}>
+                <input type="radio" name="assign-member" value={m.name} checked={pick === m.name} disabled={m.current || busy}
+                  onChange={() => { setPick(m.name); setWarning(''); }} />
+                <span className="assign-who">
+                  <span className="assign-name">{m.name}</span>
+                  {(m.role || m.conflictShort) && <span className="assign-sub">{[m.role, m.conflict ? m.conflictShort : ''].filter(Boolean).join(' · ')}</span>}
+                </span>
+                <span className={`badge ${st.cls}`}>{st.text}</span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+      {(warning || (chosen && !chosen.current && (!chosen.canDo || chosen.conflict))) && (
+        <div className="notice notice--warn" role="status">
+          {warning || (!chosen.canDo ? `${chosen.name} doesn't do this service.` : chosen.conflictText)} You can still assign it.
+        </div>
+      )}
+    </Modal>
+  );
 }
 
 // "Cancel this booking?" with the option to text the customer
@@ -679,6 +772,7 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
   const [noShow, setNoShow] = useState(null);
   const [busy, setBusy] = useState(false);
   const [toCancel, setToCancel] = useState(null);
+  const [toAssign, setToAssign] = useState(null);
 
   if (!bookings.length) return <EmptyState icon="phone" title={emptyTitle} sub={emptySub} />;
   const showActions = !!onBookingChange && bookings.some(b => !isWalkInRow(b));
@@ -742,7 +836,7 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
               )}
               {showActions && (
                 <td className="col-actions">
-                  <BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} />
+                  <BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} onAssignClick={setToAssign} />
                 </td>
               )}
             </tr>
@@ -767,12 +861,13 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
             <div className="booking-card-foot">
               <BookedBy booking={b} />
               {showDeposits && <DepositBadge status={b.deposit_status} />}
-              {showActions && <span className="booking-card-actions"><BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} /></span>}
+              {showActions && <span className="booking-card-actions"><BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} onAssignClick={setToAssign} /></span>}
             </div>
           </li>
         ))}
       </ul>
       {toCancel && <CancelBookingDialog booking={toCancel} onClose={() => setToCancel(null)} onCancelled={onBookingChange} />}
+      {toAssign && <AssignMemberDialog booking={toAssign} onClose={() => setToAssign(null)} onAssigned={onBookingChange} />}
       {noShow && (
         <ConfirmDialog
           title="Charge the no-show deposit?"
@@ -1273,6 +1368,7 @@ function BookingsPage({ business, clients, go, initialDate }) {
 // Bookings grouped by team member: one card each, in time order
 function BookingsByTeam({ bookings, team, member, onBookingChange, showDates, emptyTitle }) {
   const [toCancel, setToCancel] = useState(null);
+  const [toAssign, setToAssign] = useState(null);
   const key = n => String(n || '').trim().toLowerCase();
   // All team members, one member, or (for "__none") only the no-team-member group
   const groups = team
@@ -1308,7 +1404,7 @@ function BookingsByTeam({ bookings, team, member, onBookingChange, showDates, em
                       <div className="team-row-service">{fmtServices(b.service_ids) || 'Appointment'}</div>
                     </div>
                     <div className="team-row-actions">
-                      <BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} />
+                      <BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} onAssignClick={setToAssign} />
                     </div>
                   </li>
                 ))}
@@ -1318,6 +1414,7 @@ function BookingsByTeam({ bookings, team, member, onBookingChange, showDates, em
         );
       })}
       {toCancel && <CancelBookingDialog booking={toCancel} onClose={() => setToCancel(null)} onCancelled={onBookingChange} />}
+      {toAssign && <AssignMemberDialog booking={toAssign} onClose={() => setToAssign(null)} onAssigned={onBookingChange} />}
     </div>
   );
 }

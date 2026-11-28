@@ -468,10 +468,51 @@ function describeRanges(slots, step = SLOT_STEP) {
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}` : parts[0];
 }
 
+// ── Assigning a booking to a team member ──────────────────────────────────────
+// What stops `memberName` from taking start..end on this day (pure). Shop-wide
+// blocks and hours are ignored: the booking already holds that time.
+// Returns null when free, or { type: 'booking', name, start } | { type: 'blocked', note } | { type: 'calendar' }.
+function memberConflict(inputs, memberName, start, end) {
+  const key = norm(memberName);
+  const clash = list => (list || []).find(x => x.member && norm(x.member) === key && overlaps(start, end, x.start, x.end));
+  const booking = clash(inputs.bookings);
+  if (booking) return { type: 'booking', name: booking.name || '', start: toHHMM(booking.start) };
+  const block = clash(inputs.blocks);
+  if (block) return { type: 'blocked', note: block.note || '' };
+  if (clash(inputs.busy)) return { type: 'calendar' };
+  return null;
+}
+
+/**
+ * Each team member for one booking: does the service, free at that time?
+ * The booking itself is left out, so its current member shows as free.
+ * Returns { members: [{ name, role, current, canDo, conflict }] }.
+ */
+async function assignOptions(business, booking) {
+  const date = booking.appointment_date;
+  const ctx = await module.exports.loadContext(business, date, date);
+  ctx.bookings = ctx.bookings.filter(b => String(b.id) !== String(booking.id));
+  const inputs = dayInputs(ctx, date);
+  const start = parseTime(String(booking.appointment_time || '').slice(0, 5));
+  const duration = parseInt(booking.duration_minutes, 10) > 0
+    ? parseInt(booking.duration_minutes, 10) : serviceDuration(ctx.services, booking.service_ids);
+  const eligible = eligibleMembers(ctx.services, booking.service_ids, ctx.members);
+  const current = norm(booking.preferred_barber);
+  return {
+    members: ctx.members.map(m => ({
+      name: m.name,
+      role: m.role || '',
+      current: !!current && norm(m.name) === current,
+      canDo: !eligible || eligible.includes(norm(m.name)),
+      conflict: start == null ? null : memberConflict(inputs, m.name, start, start + duration),
+    })),
+  };
+}
+
 module.exports = {
   // pure
-  computeDay, blocksForDate, intervalsForDate, parseTime, parseDate, toHHMM, spokenTime, spokenDate,
+  computeDay, memberConflict, blocksForDate, intervalsForDate, parseTime, parseDate, toHHMM, spokenTime, spokenDate,
   loadServices, serviceDuration, eligibleMembers, findService, findMember, normalizeMembers, describeRanges, DAY_KEYS, DEFAULT_TZ, DEFAULT_DAY_HOURS,
   // data
-  loadContext, dayInputs, getDayAvailability, checkSlot, findAlternatives,
+  loadContext, dayInputs, getDayAvailability, checkSlot, findAlternatives, assignOptions,
 };

@@ -710,3 +710,23 @@ tr.is-cancelled > td:not(.col-actions), li.daybook-row.is-cancelled > :not(.dayb
   .team-row { grid-template-columns: 84px minmax(0, 1fr); padding-left: 16px; }
   .team-row-actions { grid-column: 2; }
 }
+
+/* Assign / reassign team member dialog */
+.modal:has(.assign-list) { max-width: 480px; }
+.assign-loading { margin-top: 14px; color: var(--graphite-3); }
+.assign-list { display: flex; flex-direction: column; gap: 6px; margin: 16px 0 4px; }
+.assign-option {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; min-height: 52px;
+  border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--sheet); cursor: pointer;
+  transition: border-color .15s var(--ease), background .15s var(--ease);
+}
+.assign-option:hover { border-color: var(--rule-strong); }
+.assign-option.is-picked { border-color: var(--ink); background: var(--ink-soft); }
+.assign-option.is-current { cursor: default; background: var(--tint); }
+.assign-option input { accent-color: var(--ink); width: 18px; height: 18px; flex-shrink: 0; margin: 0; }
+.assign-option:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.assign-who { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.assign-name { color: var(--graphite); font-weight: 700; }
+.assign-sub { font-size: 13px; color: var(--graphite-3); }
+.assign-option .badge { flex-shrink: 0; }
+.modal .notice--warn { margin-top: 10px; }
