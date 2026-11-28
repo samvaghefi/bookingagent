@@ -43,7 +43,7 @@ const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SER
 // ── Shop details (framarsalon.com) ────────────────────────────────────────────
 const SHOP = {
   name: 'Framar Salon',
-  owner_name: 'Framar Team',
+  owner_name: 'Francesca Marino',
   email: EMAIL,
   billing_email: EMAIL,
   phone: '+19058811151',
