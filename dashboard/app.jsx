@@ -2103,6 +2103,7 @@ function CopyButton({ text, label = 'Copy', className = 'btn btn--secondary btn-
 function BusinessSettings({ business, onSaved }) {
   const [form, setForm] = useState({
     name: business.name || '',
+    owner_name: business.owner_name || '',
     phone: business.phone || '',
     address: business.address || '',
     ai_name: business.ai_name || '',
@@ -2117,9 +2118,11 @@ function BusinessSettings({ business, onSaved }) {
     if (!form.name.trim()) { setStatus('error', 'Business name is required.'); return; }
     setSaving(true); setStatus(null);
     try {
-      await api('/api/business', { method: 'PUT', body: JSON.stringify(form) });
-      markSaved(form);
-      onSaved(form);
+      const saved = { ...form, owner_name: form.owner_name.trim() };
+      await api('/api/business', { method: 'PUT', body: JSON.stringify(saved) });
+      markSaved(saved);
+      setForm(saved);
+      onSaved(saved);
       setStatus('success', 'Saved');
     } catch (err) {
       setStatus('error', err.message);
@@ -2142,11 +2145,14 @@ function BusinessSettings({ business, onSaved }) {
           <Field label="Business name" htmlFor="b-name">
             <input id="b-name" className="input" value={form.name} onChange={set('name')} />
           </Field>
-          <Field label="Shop phone number" htmlFor="b-phone" hint="The number customers already call.">
-            <input id="b-phone" className="input" type="tel" value={form.phone} onChange={set('phone')} />
+          <Field label="Owner name" htmlFor="b-owner" hint="Shown on bookings you add yourself.">
+            <input id="b-owner" className="input" value={form.owner_name} onChange={set('owner_name')} maxLength={100} autoComplete="name" />
           </Field>
           <Field label="Address" htmlFor="b-address" className="span-2" hint="Shared with callers who ask where you are.">
             <input id="b-address" className="input" value={form.address} onChange={set('address')} autoComplete="street-address" />
+          </Field>
+          <Field label="Shop phone number" htmlFor="b-phone" hint="The number customers already call.">
+            <input id="b-phone" className="input" type="tel" value={form.phone} onChange={set('phone')} />
           </Field>
           <Field label="Receptionist name" htmlFor="b-ai" hint="The name it introduces itself with on calls.">
             <input id="b-ai" className="input" value={form.ai_name} onChange={set('ai_name')} placeholder="e.g. Alex" />

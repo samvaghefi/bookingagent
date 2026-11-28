@@ -83,11 +83,14 @@ function normalizeTeamMembers(raw) {
 }
 
 router.put('/api/business', async (req, res) => {
-  const allowed = ['name', 'phone', 'address', 'business_hours', 'ai_name', 'business_type', 'timezone', 'barbers', 'team_members', 'deposit_enabled', 'deposit_amount', 'queue_enabled', 'queue_notify_timeout'];
+  const allowed = ['name', 'owner_name', 'phone', 'address', 'business_hours', 'ai_name', 'business_type', 'timezone', 'barbers', 'team_members', 'deposit_enabled', 'deposit_amount', 'queue_enabled', 'queue_notify_timeout'];
   const updates = {};
   allowed.forEach(field => {
     if (req.body[field] !== undefined) updates[field] = req.body[field];
   });
+  if (updates.owner_name !== undefined) {
+    updates.owner_name = String(updates.owner_name || '').trim().slice(0, 100) || null;
+  }
 
   // Normalise team_members: write to both columns for transition period
   if (updates.team_members !== undefined) {
