@@ -76,15 +76,19 @@ function safeEqual(a, b) {
 
 function vapiWebhookAuth() {
   return (req, res, next) => {
-    const secret = process.env.VAPI_WEBHOOK_SECRET;
+    // Trimmed: a value pasted into Render can pick up a trailing newline or space
+    const secret = String(process.env.VAPI_WEBHOOK_SECRET || '').trim();
     if (!secret) return next();
-    if (safeEqual(req.headers[VAPI_SECRET_HEADER] || '', secret)) return next();
+    const got = String(req.headers[VAPI_SECRET_HEADER] || '').trim();
+    if (safeEqual(got, secret)) return next();
     const type = req.body?.message?.type || 'unknown';
+    // Never log the values, only what's wrong
+    const why = got ? `wrong secret (got ${got.length} chars, expected ${secret.length})` : 'no secret header';
     if (process.env.VAPI_WEBHOOK_ENFORCE === 'true') {
-      console.warn(`⛔ Vapi webhook rejected (no valid secret), type: ${type}, from ${clientIp(req)}`);
+      console.warn(`⛔ Vapi webhook rejected: ${why}, type: ${type}, from ${clientIp(req)}`);
       return res.status(401).json({ error: 'Unauthorized' });
     }
-    console.warn(`⚠️  Vapi webhook without valid secret (not enforced yet), type: ${type}`);
+    console.warn(`⚠️  Vapi webhook not verified (not enforced yet): ${why}, type: ${type}`);
     next();
   };
 }

@@ -41,7 +41,7 @@ const WEBHOOK_URL = `${process.env.RENDER_EXTERNAL_URL || process.env.BASE_URL |
 // Where Vapi sends tool calls and call reports. With VAPI_WEBHOOK_SECRET set, Vapi also sends
 // it in a header, and the server can refuse anything else (security.vapiWebhookAuth).
 function webhookServer() {
-  const secret = process.env.VAPI_WEBHOOK_SECRET;
+  const secret = String(process.env.VAPI_WEBHOOK_SECRET || '').trim();
   return secret
     ? { url: WEBHOOK_URL, headers: { [require('./security').VAPI_SECRET_HEADER]: secret } }
     : { url: WEBHOOK_URL };

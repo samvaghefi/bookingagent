@@ -47,6 +47,13 @@ describe('vapiWebhookAuth', () => {
     expect((await request(a).post('/webhook/booking').set('x-bimbly-webhook-secret', 's3cret-value').send(body)).status).toBe(200);
     warn.mockRestore();
   });
+
+  test('a trailing newline pasted into the setting still matches', async () => {
+    process.env.VAPI_WEBHOOK_SECRET = 's3cret-value\n';
+    process.env.VAPI_WEBHOOK_ENFORCE = 'true';
+    const res = await request(app()).post('/webhook/booking').set('x-bimbly-webhook-secret', 's3cret-value').send(body);
+    expect(res.status).toBe(200);
+  });
 });
 
 describe('rate limits', () => {
