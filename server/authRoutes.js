@@ -465,7 +465,7 @@ router.post('/auth/forgot-password', async (req, res) => {
       from:    { email: 'hello@bimblyai.com', name: 'Bimbly' },
       subject: 'Reset your Bimbly password',
       text:    `Hi ${business.name},\n\nClick the link below to reset your password. This link expires in 1 hour.\n\n${resetLink}\n\nIf you didn't request this, you can ignore this email.\n\n— The Bimbly Team`,
-      html:    `<p>Hi ${business.name},</p><p>Click the link below to reset your password. This link expires in 1 hour.</p><p><a href="${resetLink}">Reset my password</a></p><p>If you didn't request this, you can ignore this email.</p><p>— The Bimbly Team</p>`,
+      html:    `<p>Hi ${require('./security').escapeHtml(business.name)},</p><p>Click the link below to reset your password. This link expires in 1 hour.</p><p><a href="${resetLink}">Reset my password</a></p><p>If you didn't request this, you can ignore this email.</p><p>— The Bimbly Team</p>`,
     });
 
     console.log(`📧 Password reset email sent to ${email}`);

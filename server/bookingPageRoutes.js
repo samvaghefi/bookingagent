@@ -29,7 +29,7 @@ router.get('/book/:slug', async (req, res) => {
 
     const htmlPath = path.join(__dirname, '..', 'public', 'book', 'index.html');
     let html = fs.readFileSync(htmlPath, 'utf8');
-    const config = JSON.stringify({ businessId: business.id, businessName: business.name });
+    const config = require('./security').jsonForScript({ businessId: business.id, businessName: business.name });
     html = html.replace('</head>', `<script>window.__BOOKING_CONFIG__ = ${config};</script>\n</head>`);
     res.send(html);
   } catch (err) {

@@ -37,6 +37,15 @@ const SERVER_ASSIGNED_FIELDS = [
 // Created once in Vapi (or found by name) and attached to every assistant.
 const AVAILABILITY_TOOL_NAME = 'checkAvailability';
 const WEBHOOK_URL = `${process.env.RENDER_EXTERNAL_URL || process.env.BASE_URL || 'https://bookingagent-gmo2.onrender.com'}/webhook/booking`;
+
+// Where Vapi sends tool calls and call reports. With VAPI_WEBHOOK_SECRET set, Vapi also sends
+// it in a header, and the server can refuse anything else (security.vapiWebhookAuth).
+function webhookServer() {
+  const secret = process.env.VAPI_WEBHOOK_SECRET;
+  return secret
+    ? { url: WEBHOOK_URL, headers: { [require('./security').VAPI_SECRET_HEADER]: secret } }
+    : { url: WEBHOOK_URL };
+}
 const AVAILABILITY_TOOL = {
   type: 'function',
   function: {
@@ -53,7 +62,7 @@ const AVAILABILITY_TOOL = {
       required: ['date'],
     },
   },
-  server: { url: WEBHOOK_URL },
+  get server() { return webhookServer(); },
   messages: [{ type: 'request-start', content: 'One moment while I check the schedule.' }],
 };
 
@@ -74,7 +83,7 @@ const SERVICE_TOOL = {
       required: ['service'],
     },
   },
-  server: { url: WEBHOOK_URL },
+  get server() { return webhookServer(); },
 };
 
 // ── saveCallerDetails tool ────────────────────────────────────────────────────
@@ -96,7 +105,7 @@ const CALLER_TOOL = {
       required: ['customerName'],
     },
   },
-  server: { url: WEBHOOK_URL },
+  get server() { return webhookServer(); },
 };
 
 // ── bookAppointment tool (made by code) ───────────────────────────────────────
@@ -125,7 +134,7 @@ const BOOKING_TOOL = {
       required: ['customerName', 'customerPhone', 'service', 'appointmentDate', 'appointmentTime'],
     },
   },
-  server: { url: WEBHOOK_URL },
+  get server() { return webhookServer(); },
 };
 
 // Tool ids by name, found once (or created) in Vapi
@@ -270,6 +279,7 @@ async function createVapiAssistant(business, { services = [], businessHours = nu
     delete newConfig[field];
   }
 
+  newConfig.server = webhookServer();
   newConfig.name = assistantNameFor(business);
   newConfig.firstMessage = greetingFor(business);
 
@@ -456,7 +466,7 @@ async function rebuildAndPatchVapiPrompt(business, services) {
   try {
     await axios.patch(
       `${VAPI_BASE}/assistant/${assistantId}`,
-      { model, firstMessage: greetingFor(business), name: assistantNameFor(business) },
+      { model, firstMessage: greetingFor(business), name: assistantNameFor(business), server: webhookServer() },
       { headers: vapiHeaders(), timeout: 15000 }
     );
   } catch (err) {
@@ -478,4 +488,4 @@ async function syncToolDefinitions() {
   console.log('Vapi tool definitions updated');
 }
 
-module.exports = { createVapiAssistant, updateVapiAssistant, deleteVapiAssistant, buildSystemPrompt, rebuildAndPatchVapiPrompt, ensureAvailabilityTool, ensureServiceTool, syncToolDefinitions, attachPhoneNumber, greetingFor, AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL, LEGACY_BOOKING_TOOL_ID };
+module.exports = { webhookServer, createVapiAssistant, updateVapiAssistant, deleteVapiAssistant, buildSystemPrompt, rebuildAndPatchVapiPrompt, ensureAvailabilityTool, ensureServiceTool, syncToolDefinitions, attachPhoneNumber, greetingFor, AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL, LEGACY_BOOKING_TOOL_ID };

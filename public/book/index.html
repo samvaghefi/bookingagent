@@ -389,7 +389,7 @@ function prepareConfirm() {
     ['Name',        state.customerName],
     ['Phone',       state.customerPhone],
     state.specialRequests ? ['Requests',    state.specialRequests] : null,
-  ].filter(Boolean).map(([k, v]) => `<div><strong>${k}:</strong> ${v}</div>`).join('');
+  ].filter(Boolean).map(([k, v]) => `<div><strong>${esc(k)}:</strong> ${esc(v)}</div>`).join('');
   goTo(4);
 }
 

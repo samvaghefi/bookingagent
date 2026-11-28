@@ -19,7 +19,7 @@ const { createClient } = require('@supabase/supabase-js');
 const { extractFromToolCall, extractBookingInfo, findBusiness, saveBooking } = require('./bookingService');
 const { sendCustomerSMS, sendOwnerEmail, sendWelcomeEmail, sendInternalSignupNotification, sendPaymentFailedEmail } = require('./notificationService');
 const { sendDueReminders, maybeScheduleReminder } = require('./reminderService');
-const { getAuthUrl, getTokensFromCode, createCalendarEvent, getPrimaryCalendarEmail } = require('./calendarService');
+const { getTokensFromCode, createCalendarEvent, getPrimaryCalendarEmail } = require('./calendarService');
 const { handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, fillFromCall } = require('./callTools');
 const { rememberAvailable, confirmedSlot, rememberCaller, callerDetails, countFailedBooking } = require('./callMemory');
 const stripe = require('stripe')(
@@ -50,6 +50,13 @@ const app = express();
 // dashboard.bimblyai.com (APP_URL): "/" is the dashboard, "/login" signs in, and
 // old Render page links forward there. Must run before every other route.
 app.use(require('./appUrl').hostRouting());
+
+// Security headers, and per-IP limits on public endpoints (see server/security.js)
+const security = require('./security');
+// Trust Render's reverse proxy: req.ip is the visitor and req.secure works (Secure cookies)
+app.set('trust proxy', 1);
+app.use(security.securityHeaders());
+security.mountLimiters(app);
 
 // ── CORS ──────────────────────────────────────────────────────────────────────
 const corsOptions = {
@@ -311,11 +318,10 @@ app.get('/deposit/:token', async (req, res) => {
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
-// Trust Render's reverse proxy so req.secure is true for HTTPS requests,
-// which is required for express-session to set the Secure cookie attribute.
-app.set('trust proxy', 1);
+// ('trust proxy' is set near the top: express-session needs req.secure for Secure cookies)
 app.use(session({
-  secret: process.env.INTEL_SESSION_SECRET || 'changeme-set-INTEL_SESSION_SECRET',
+  // No fixed fallback: without INTEL_SESSION_SECRET a random one is used (sessions reset on restart)
+  secret: process.env.INTEL_SESSION_SECRET || require('crypto').randomBytes(32).toString('hex'),
   resave: false,
   saveUninitialized: false,
   cookie: { maxAge: 7 * 24 * 60 * 60 * 1000, httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' },
@@ -355,7 +361,7 @@ app.get('/', (req, res) => {
 });
 
 // Webhook endpoint for Vapi calls
-app.post('/webhook/booking', async (req, res) => {
+app.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => {
   try {
     console.log('📞 Received booking webhook');
     console.log('Message type:', req.body?.message?.type);
@@ -571,21 +577,9 @@ app.post('/webhook/booking', async (req, res) => {
 // Business CRUD is handled by authenticated endpoints in dashboardRoutes.js.
 
 
-// Route to initiate Google Calendar connection (legacy — kept for compatibility)
-app.get('/connect-calendar/:businessId', (req, res) => {
-  const { businessId } = req.params;
-  const authUrl = getAuthUrl(businessId);
-  res.redirect(authUrl);
-});
-
-// Google OAuth - initiate connection
-app.get('/auth/google', async (req, res) => {
-  const { businessId } = req.query;
-  if (!businessId) return res.status(400).send('Missing businessId');
-
-  const url = getAuthUrl(businessId);
-  res.redirect(url);
-});
+// The old unauthenticated links (/connect-calendar/:businessId, /auth/google?businessId=)
+// were removed: anyone knowing a shop's id could attach their own Google Calendar and
+// receive its bookings. Shops connect from the dashboard (Settings → Calendar).
 
 // Google OAuth - callback
 app.get('/auth/google/callback', async (req, res) => {
@@ -629,26 +623,9 @@ app.get('/auth/google/callback', async (req, res) => {
     }
   }
 
-  // Legacy admin link (/auth/google?businessId=...): state is the business id
-  const businessId = state;
-  try {
-    const tokens = await getTokensFromCode(code);
-
-    await supabase
-      .from('businesses')
-      .update({
-        google_access_token: tokens.access_token,
-        google_refresh_token: tokens.refresh_token || undefined,
-        google_token_expiry: tokens.expiry_date ? new Date(tokens.expiry_date).toISOString() : null
-      })
-      .eq('id', businessId);
-
-    console.log('✅ Google Calendar connected for business:', businessId);
-    res.send('✅ Google Calendar connected successfully! You can close this tab.');
-  } catch (error) {
-    console.error('❌ OAuth callback error:', error);
-    res.status(500).send('Failed to connect Google Calendar. Please try again.');
-  }
+  // Anything else (e.g. the removed legacy link) is refused: the state must be signed
+  console.warn('⚠️  Google callback with an unsigned state refused');
+  res.status(400).send('This link is no longer valid. Connect Google Calendar from your dashboard: Settings → Calendar.');
 });
 
 
@@ -828,7 +805,7 @@ app.get('/q/:businessId', async (req, res) => {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Join Queue — ${business.name}</title>
+  <title>Join Queue — ${security.escapeHtml(business.name)}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: system-ui, sans-serif; background: #f8fafc; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
@@ -847,7 +824,7 @@ app.get('/q/:businessId', async (req, res) => {
 <body>
   <div class="card" id="formCard">
     <h1>Join the Queue</h1>
-    <p class="sub">${business.name} — walk-in waitlist</p>
+    <p class="sub">${security.escapeHtml(business.name)} — walk-in waitlist</p>
     <form id="joinForm">
       <label>Your Name *</label>
       <input type="text" id="name" placeholder="e.g. Alex" required>
@@ -866,7 +843,7 @@ app.get('/q/:businessId', async (req, res) => {
       const btn = document.getElementById('submitBtn');
       btn.disabled = true; btn.textContent = 'Joining...';
       try {
-        const res = await fetch('/q/${req.params.businessId}', {
+        const res = await fetch(${security.jsonForScript('/q/' + req.params.businessId)}, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

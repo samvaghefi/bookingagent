@@ -268,16 +268,16 @@ async function sendInternalSignupNotification(business) {
     <div style="background:#ffffff;border-radius:0 0 8px 8px;padding:0 0 8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
       <table style="width:100%;border-collapse:collapse;">
         <tbody>
-          ${row('Business name', `<strong>${business.name}</strong>`, true)}
+          ${row('Business name', `<strong>${escapeHtml(business.name)}</strong>`, true)}
           <tr><td colspan="2" style="padding:0 12px;"><hr style="border:none;border-top:1px solid #f1f5f9;margin:0;"></td></tr>
-          ${row('Owner name', business.owner_name)}
-          ${row('Email', business.email)}
-          ${row('Phone', business.phone)}
+          ${row('Owner name', escapeHtml(business.owner_name))}
+          ${row('Email', escapeHtml(business.email))}
+          ${row('Phone', escapeHtml(business.phone))}
           <tr><td colspan="2" style="padding:0 12px;"><hr style="border:none;border-top:1px solid #f1f5f9;margin:0;"></td></tr>
           ${row('Twilio number', `<span style="font-family:monospace;font-size:14px;">${business.twilio_phone || ''}</span>`)}
           ${row('Vapi assistant ID', `<span style="font-family:monospace;font-size:12px;">${business.vapi_assistant_id || ''}</span>`)}
           <tr><td colspan="2" style="padding:0 12px;"><hr style="border:none;border-top:1px solid #f1f5f9;margin:0;"></td></tr>
-          ${row('Business type', business.business_type)}
+          ${row('Business type', escapeHtml(business.business_type))}
           ${row('Plan', `<span style="background:#dbeafe;color:#1d4ed8;font-size:12px;font-weight:600;padding:2px 8px;border-radius:4px;">${label}</span>`)}
           ${row('Business ID', `<span style="font-family:monospace;font-size:12px;color:#6b7280;">${business.id}</span>`)}
           ${row('Timestamp', timestamp)}

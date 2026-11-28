@@ -121,9 +121,8 @@ SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_
 - server/calendarRoutes.js: GET /api/calendar/status, POST /api/calendar/connect, DELETE /api/calendar/connection (revokes at Google), GET/POST/PUT/DELETE /api/calendar/blocks, GET /api/calendar/week?start=YYYY-MM-DD
 - calendar_blocks table (scripts/migrations/add-calendar-blocks.sql): repeat 'none'|'weekly', start_date, end_date (null = weekly with no end), weekdays 1=Mon..7=Sun, start_time/end_time (null = all day), team_member (null = whole shop), note. Routes/loaders tolerate the table not existing yet
 - Calendar events are created in the shop's time zone with extendedProperties.private.bimblyBookingId
-- Legacy admin link: GET /auth/google?businessId=xxx → Google login → /auth/google/callback (state = business id)
 - Tokens stored per business in businesses table
-- To reconnect: https://bookingagent-gmo2.onrender.com/auth/google?businessId=a09fdd0b-421e-479a-b4d7-120f6a72a043
+- To reconnect: the shop uses Settings → Calendar in the dashboard (the old ?businessId= link was removed for security)
 
 ## Dashboard Auth
 - Login page: GET /auth/dashboard/login — matches bimblyai.com design ("the book fills itself"); form left, example appointment book right (hidden on mobile)
@@ -154,6 +153,13 @@ SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_
 - Slugs in RESERVED (api, book, deposit, q, …) can't be saved (PUT /api/business/slug → 400) and fall back to /book/<slug>
 - GET /api/business returns booking_link_prefix; Settings → Booking page shows the link from it
 - Setup: Render custom domain book.bimblyai.com + GoDaddy CNAME book → bookingagent-gmo2.onrender.com, then set BOOKING_URL in Render
+
+## Security (server/security.js)
+- helmet headers (no CSP: dashboard uses CDN React/Babel + inline scripts), 'trust proxy' 1, visitor IP = CF-Connecting-IP || req.ip
+- Per-IP rate limits (mountLimiters, before routes): /auth/login 10/15m, /auth/forgot-password 5/h, /auth/reset-password 10/h, /signup(+/google) 10/h, POST /api/book 15/h, POST /q 15/h, GET /deposit 30/15m, /intel/login 10/15m, /admin 30/15m → 429 JSON
+- Vapi webhook: VAPI_WEBHOOK_SECRET is sent by Vapi in header x-bimbly-webhook-secret (vapiService.webhookServer() on every tool, new assistants, and prompt syncs). vapiWebhookAuth logs a missing/wrong secret; refuses it (401) only when VAPI_WEBHOOK_ENFORCE=true. After changing the secret: set it in local .env AND Render, run scripts/sync-vapi-assistants.js, then enforce
+- Put user/shop text into HTML only via escapeHtml(); JSON into <script> via jsonForScript()
+- The old unauthenticated calendar links (/auth/google?businessId=, /connect-calendar/:id) were removed; the Google callback only accepts signed 'cal.' / dashboard / signup states
 
 ## Dashboard SPA
 - Served at GET /dashboard → dashboard/index.html
