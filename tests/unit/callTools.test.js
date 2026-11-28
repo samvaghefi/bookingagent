@@ -325,3 +325,23 @@ describe('bookedMessage', () => {
     expect(bookedMessage({ date: '2026-11-30', time: '9:00' }, 'America/Toronto')).toContain('the appointment on Monday, November 30 at 9 AM.');
   });
 });
+
+describe('replies that keep the booking on track', () => {
+  const { lookupServiceReply, fillFromCall } = require('../../server/callTools');
+  const services = [
+    { name: "Men's Cut & Finish – Stylist", price: 44, duration_minutes: 30 },
+    { name: "Men's Cut & Finish – Senior Stylist", price: 52, duration_minutes: 30 },
+  ];
+
+  test('price replies say to read prices exactly', () => {
+    expect(lookupServiceReply(services, "men's haircut")).toMatch(/fifty-two dollars[\s\S]*exact prices \(never rounded\)/);
+    expect(lookupServiceReply(services, 'senior stylist cut')).toMatch(/never rounded/);
+  });
+
+  test('an empty bookAppointment is complete once the picked time was checked and the caller saved', () => {
+    const slot = { date: '2026-11-28', time: '11:00', service: "Men's Cut & Finish – Senior Stylist", preferredBarber: 'Jason Lee' };
+    const booking = {};
+    fillFromCall(booking, slot, null, { name: 'Dave Smith', phone: '+14165550199' });
+    expect(booking).toMatchObject({ name: 'Dave Smith', customerPhone: '+14165550199', date: '2026-11-28', time: '11:00', service: slot.service, preferredBarber: 'Jason Lee' });
+  });
+});

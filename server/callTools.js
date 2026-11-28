@@ -121,7 +121,7 @@ async function handleCheckAvailability(business, args = {}, { onAvailable } = {}
     const r = await availability.checkSlot(business, { date, time: '23:59', service: args.service, teamMember });
     return `${head} There are no open times on ${when}${teamMember ? ` with ${teamMember}` : ''}. ${altText(r.alternatives, tz, date)}${memberNote(r.team)} Only offer these times.`;
   }
-  return `${head} Open start times on ${when}${teamMember ? ` with ${teamMember}` : ''} for an appointment that takes ${spokenDuration(day.duration)}: ${ranges} (every thirty minutes).${unknownMember ? memberNote(day.team) : (teamMember ? '' : teamNote(day.team))} Only offer times from this list. To see who is free, check the time the caller picks.`;
+  return `${head} Open start times on ${when}${teamMember ? ` with ${teamMember}` : ''} for an appointment that takes ${spokenDuration(day.duration)}: ${ranges} (every thirty minutes).${unknownMember ? memberNote(day.team) : (teamMember ? '' : teamNote(day.team))} Only offer times from this list. As soon as the caller picks a time, call checkAvailability again with that exact time (HH:MM) before you go on: it confirms the time is still free and shows who is free.`;
 }
 
 /**
@@ -308,9 +308,9 @@ function lookupServiceReply(services, query) {
   }
   const matches = scored.filter(x => x.score === best).sort((a, b) => b.hits - a.hits).slice(0, 5).map(x => x.s);
   if (matches.length === 1) {
-    return `${describeService(matches[0])} Use the service name "${matches[0].name}" when you check availability or book.`;
+    return `${describeService(matches[0])} Say the price exactly as written here, never rounded. Use the service name "${matches[0].name}" when you check availability or book.`;
   }
-  return `There are ${matches.length} options for "${q}": ${matches.map(describeService).join(' ')} Tell the caller the options and ask which one they'd like. Use that exact service name when you check availability or book.`;
+  return `There are ${matches.length} options for "${q}": ${matches.map(describeService).join(' ')} Tell the caller the options with their exact prices (never rounded) and ask which one they'd like. Use that exact service name when you check availability or book.`;
 }
 
 async function handleLookupService(business, args = {}) {
