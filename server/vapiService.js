@@ -98,7 +98,7 @@ const CALLER_TOOL = {
     parameters: {
       type: 'object',
       properties: {
-        customerName: { type: 'string', description: "The caller's name, as they said it (first and last name if given)." },
+        customerName: { type: 'string', description: "The caller's name as they said it: first and last name. If you only have a first name so far, send that now and call again once you have the last name." },
         customerPhone: { type: 'string', description: 'Optional. Their phone number, if they gave one.' },
         specialRequests: { type: 'string', description: 'Optional. A note for the appointment, e.g. "low fade".' },
       },
