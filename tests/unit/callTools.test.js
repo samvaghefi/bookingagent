@@ -300,3 +300,28 @@ describe('saveCallerDetails fills the name into an empty booking', () => {
     expect(msg).toContain('"customerName":"Jason Mann"');
   });
 });
+
+describe('bookedMessage', () => {
+  const { bookedMessage } = require('../../server/callTools');
+  const booking = { name: 'Sammy Vaghefi', service: "Men's Cut & Finish – Senior Stylist", preferredBarber: 'Jason Lee', date: '2026-11-30', time: '15:30' };
+
+  test('spells out what was booked and tells the AI to stop and wrap up', () => {
+    const m = bookedMessage(booking, 'America/Toronto');
+    expect(m).toMatch(/^BOOKED\./);
+    expect(m).toContain("Men's Cut & Finish – Senior Stylist with Jason Lee on Monday, November 30 at 3:30 PM for Sammy Vaghefi.");
+    expect(m).toMatch(/confirmation text was sent/);
+    expect(m).toMatch(/Do NOT call bookAppointment again/);
+    expect(m).toMatch(/say goodbye/);
+  });
+
+  test('repeat call says it was already booked; no text mention when SMS failed', () => {
+    const m = bookedMessage(booking, 'America/Toronto', { repeat: true, smsSent: false });
+    expect(m).toMatch(/^ALREADY BOOKED/);
+    expect(m).not.toMatch(/confirmation text/);
+    expect(m).toMatch(/Do NOT call bookAppointment again/);
+  });
+
+  test('works with missing pieces', () => {
+    expect(bookedMessage({ date: '2026-11-30', time: '9:00' }, 'America/Toronto')).toContain('the appointment on Monday, November 30 at 9 AM.');
+  });
+});

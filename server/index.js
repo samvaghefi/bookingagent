@@ -20,7 +20,7 @@ const { extractFromToolCall, extractBookingInfo, findBusiness, saveBooking } = r
 const { sendCustomerSMS, sendOwnerEmail, sendWelcomeEmail, sendInternalSignupNotification, sendPaymentFailedEmail } = require('./notificationService');
 const { sendDueReminders, maybeScheduleReminder } = require('./reminderService');
 const { getTokensFromCode, createCalendarEvent, getPrimaryCalendarEmail } = require('./calendarService');
-const { handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, fillFromCall } = require('./callTools');
+const { bookedMessage, handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, fillFromCall } = require('./callTools');
 const { rememberAvailable, confirmedSlot, rememberCaller, callerDetails, countFailedBooking } = require('./callMemory');
 const stripe = require('stripe')(
   process.env.TEST_MODE === 'true'
@@ -470,7 +470,7 @@ app.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => {
           .limit(1);
         if (dupes && dupes.length) {
           console.log('ℹ️  Duplicate bookAppointment on the same call, not saved again');
-          results.push({ toolCallId: toolCall.id, result: 'Booking confirmed successfully' });
+          results.push({ toolCallId: toolCall.id, result: bookedMessage(bookingData, business.timezone, { repeat: true }) });
           return res.status(200).json({ results });
         }
       }
@@ -491,8 +491,9 @@ app.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => {
       const savedBooking = await saveBooking(business, bookingData, callId, depositStatus);
 
       // Send notifications (non-blocking)
+      let smsSent = false;
       try {
-        await sendCustomerSMS(business, savedBooking);
+        smsSent = (await sendCustomerSMS(business, savedBooking)) !== false;
         await sendOwnerEmail(business, savedBooking);
         await createCalendarEvent(business, savedBooking);
         await maybeScheduleReminder(business, savedBooking);
@@ -504,8 +505,8 @@ app.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => {
         console.error('⚠️  Notification error:', notificationError);
       }
 
-      // Respond to Vapi so the tool call resolves
-      results.push({ toolCallId: toolCall.id, result: 'Booking confirmed successfully' });
+      // Respond to Vapi with what was booked, so the AI confirms and wraps up instead of retrying
+      results.push({ toolCallId: toolCall.id, result: bookedMessage(bookingData, business.timezone, { smsSent }) });
       return res.status(200).json({ results });
     }
 

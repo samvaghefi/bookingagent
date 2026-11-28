@@ -240,6 +240,29 @@ const SYNONYMS = [
 ];
 const STOP = new Set(['a', 'an', 'the', 'and', 'for', 'my', 'me', 'i', 'to', 'get', 'do', 'you', 'your', 'some', 'of', 'with', 'service', 'appointment', 'please', 'hair', 'want', 'like', 'would', 'need']);
 
+// Reply to a successful (or repeated) bookAppointment. Spells out what was saved, because the
+// model often sends the call with empty arguments (the server fills them from the call) and,
+// told only "confirmed", it thinks nothing was booked and keeps calling the tool again.
+function bookedMessage(booking, tz = DEFAULT_TZ, { repeat = false, smsSent = true } = {}) {
+  const minutes = parseTime(booking.time);
+  const when = [booking.date ? spokenDate(booking.date, tz) : '', minutes != null ? `at ${spokenTime(minutes)}` : '']
+    .filter(Boolean).join(' ');
+  const parts = [
+    booking.service || 'the appointment',
+    booking.preferredBarber ? `with ${booking.preferredBarber}` : '',
+    when ? `on ${when}` : '',
+    booking.name ? `for ${booking.name}` : '',
+  ].filter(Boolean).join(' ');
+  return [
+    repeat ? 'ALREADY BOOKED (this exact appointment was saved earlier in this call; nothing new was saved).'
+           : 'BOOKED. The appointment is saved:',
+    `${parts}.`,
+    smsSent ? 'A confirmation text was sent to the caller.' : '',
+    'The booking is complete. Do NOT call bookAppointment again for this appointment.',
+    'Now tell the caller they are booked (day, time, team member), ask if there is anything else, and if not, thank them and say goodbye.',
+  ].filter(Boolean).join(' ');
+}
+
 function serviceWords(text) {
   let t = String(text || '').toLowerCase()
     .replace(/&/g, ' and ')
@@ -295,4 +318,4 @@ async function handleLookupService(business, args = {}) {
   return lookupServiceReply(services, args.service || args.name || args.query);
 }
 
-module.exports = { handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, lookupServiceReply, fillFromCall };
+module.exports = { bookedMessage, handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, lookupServiceReply, fillFromCall };
