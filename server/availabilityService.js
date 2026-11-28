@@ -509,10 +509,33 @@ async function assignOptions(business, booking) {
   };
 }
 
+// ── Editing a booking (new time, length, services or team member) ────────────
+/**
+ * Is the edited booking's new slot free? The booking itself is left out, so it
+ * never clashes with its old self. The dashboard warns on a clash and the shop
+ * can save anyway (overlaps made by the shop are allowed; the AI never makes one).
+ * ignorePast: the time didn't change (e.g. a booking in progress made longer).
+ * Returns { available, reason, conflict } where conflict is memberConflict()'s detail.
+ */
+async function checkEdit(business, bookingId, { date, time, duration, service, teamMember, ignorePast = false }) {
+  const ctx = await module.exports.loadContext(business, date, date);
+  ctx.bookings = ctx.bookings.filter(b => String(b.id) !== String(bookingId));
+  const inputs = dayInputs(ctx, date);
+  if (ignorePast) inputs.nowMinutes = null;
+  const start = parseTime(time);
+  if (start == null) return { available: false, reason: 'bad_time', conflict: null };
+  const eligible = eligibleMembers(ctx.services, service, ctx.members);
+  const day = computeDay({ ...inputs, duration, teamMember: teamMember || undefined, eligible, at: start });
+  if (day.closed) return { available: false, reason: 'closed', conflict: null };
+  const { available, reason } = day.check;
+  const conflict = teamMember && reason === 'member_busy' ? memberConflict(inputs, teamMember, start, start + duration) : null;
+  return { available, reason: available ? null : reason, conflict };
+}
+
 module.exports = {
   // pure
   computeDay, memberConflict, blocksForDate, intervalsForDate, parseTime, parseDate, toHHMM, spokenTime, spokenDate,
   loadServices, serviceDuration, eligibleMembers, findService, findMember, normalizeMembers, describeRanges, DAY_KEYS, DEFAULT_TZ, DEFAULT_DAY_HOURS,
   // data
-  loadContext, dayInputs, getDayAvailability, checkSlot, findAlternatives, assignOptions,
+  loadContext, dayInputs, getDayAvailability, checkSlot, findAlternatives, assignOptions, checkEdit,
 };

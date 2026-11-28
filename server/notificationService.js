@@ -396,6 +396,37 @@ function cancellationMessage(business, booking) {
   return `Hi${first ? ' ' + first : ''}, your ${services ? services + ' ' : ''}appointment at ${business.name} on ${day} at ${time} has been cancelled. Call or text us at this number to rebook.`;
 }
 
+// "Hi Jane, your appointment at Framar Salon has been changed: Colour + Cut with Aiden
+// on Friday, December 5 at 2PM (about 3 hours). ..."
+function rescheduleMessage(business, booking) {
+  const services = Array.isArray(booking.service_ids) ? booking.service_ids.filter(Boolean).join(' + ') : (booking.service_ids || '');
+  const d = new Date(`${booking.appointment_date}T12:00:00`);
+  const day = isNaN(d) ? booking.appointment_date : d.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' });
+  const [hStr, mStr] = String(booking.appointment_time || '00:00').split(':');
+  const h = parseInt(hStr, 10), m = parseInt(mStr, 10);
+  const time = `${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : ''}${h >= 12 ? 'PM' : 'AM'}`;
+  const mins = parseInt(booking.duration_minutes, 10) || 0;
+  const hours = Math.floor(mins / 60), rest = mins % 60;
+  const length = mins >= 60
+    ? `${hours} hour${hours === 1 ? '' : 's'}${rest ? ` ${rest} minutes` : ''}`
+    : mins ? `${mins} minutes` : '';
+  const first = String(booking.customer_name || '').trim().split(/\s+/)[0];
+  const what = [services, booking.preferred_barber ? `with ${booking.preferred_barber}` : ''].filter(Boolean).join(' ');
+  return `Hi${first ? ' ' + first : ''}, your appointment at ${business.name} has been changed: ${what ? what + ' ' : ''}on ${day} at ${time}${length ? ` (about ${length})` : ''}. Call or text us at this number with any questions.`;
+}
+
+async function sendRescheduleSMS(business, booking) {
+  if (!booking.customer_phone || !business.twilio_phone) return false;
+  try {
+    await twilioClient.messages.create({ body: rescheduleMessage(business, booking), from: business.twilio_phone, to: booking.customer_phone });
+    console.log(`✉️  Booking-changed SMS sent to ${booking.customer_phone}`);
+    return true;
+  } catch (error) {
+    console.error('Booking-changed SMS error:', error.message);
+    return false;
+  }
+}
+
 async function sendCancellationSMS(business, booking) {
   if (!booking.customer_phone || !business.twilio_phone) return false;
   try {
@@ -411,6 +442,8 @@ async function sendCancellationSMS(business, booking) {
 module.exports = {
   sendCancellationSMS,
   cancellationMessage,
+  sendRescheduleSMS,
+  rescheduleMessage,
   sendCustomerSMS,
   sendOwnerEmail,
   sendWelcomeEmail,

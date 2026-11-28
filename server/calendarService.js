@@ -113,14 +113,24 @@ Booked by Bimbly
   };
 }
 
-// Rewrite the event's title and notes after the booking changed (e.g. a new team member).
+// Start and end of the booking's event in the shop's time zone (null if the date/time is bad)
+function eventTimes(business, booking) {
+  const tz = business.timezone || 'America/Toronto';
+  const time = String(booking.appointment_time || '').slice(0, 5);
+  const start = DateTime.fromISO(`${booking.appointment_date}T${time}`, { zone: tz });
+  if (!start.isValid) return null;
+  const end = start.plus({ minutes: booking.duration_minutes || 30 });
+  return { start: { dateTime: start.toISO(), timeZone: tz }, end: { dateTime: end.toISO(), timeZone: tz } };
+}
+
+// Rewrite the event after the booking changed (team member, services, time, length).
 // No event yet → creates one. Never throws.
 async function updateCalendarEvent(business, booking) {
   if (!business.google_access_token || !business.google_refresh_token) return false;
   if (!booking.google_calendar_event_id) return !!(await createCalendarEvent(business, booking));
   try {
     const calendar = await getCalendarClient(business);
-    await calendar.events.patch({ calendarId: 'primary', eventId: booking.google_calendar_event_id, resource: eventText(booking) });
+    await calendar.events.patch({ calendarId: 'primary', eventId: booking.google_calendar_event_id, resource: { ...eventText(booking), ...(eventTimes(business, booking) || {}) } });
     return true;
   } catch (err) {
     console.warn('⚠️  Could not update calendar event:', err.message);

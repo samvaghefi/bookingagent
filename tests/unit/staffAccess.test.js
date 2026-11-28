@@ -5,7 +5,7 @@ const { isStaffAllowed, planAllowsStaff } = require('../../server/staffAccess');
 
 const ALLOWED = [
   'GET /api/business', 'GET /api/services', 'GET /api/bookings', 'POST /api/bookings',
-  'POST /api/bookings/b1/cancel', 'POST /api/bookings/b1/status',
+  'PUT /api/bookings/b1', 'POST /api/bookings/b1/cancel', 'POST /api/bookings/b1/status',
   'GET /api/bookings/b1/assign-options', 'POST /api/bookings/b1/assign',
   'GET /api/clients', 'GET /api/clients/c1',
   'GET /api/queue', 'POST /api/queue/q1/serve', 'POST /api/queue/q1/no-show',
@@ -25,7 +25,7 @@ const DENIED = [
   'POST /api/auth/change-password',
   'POST /api/bookings/b1/no-show', 'POST /api/bookings/b1/waive-deposit',
   // tricks
-  'DELETE /api/bookings', 'PUT /api/bookings/b1', 'GET /api/bookings/b1/cancel/x', 'GET /api/clients/c1/export',
+  'DELETE /api/bookings', 'PUT /api/bookings', 'PUT /api/bookings/b1/status', 'DELETE /api/bookings/b1', 'GET /api/bookings/b1/cancel/x', 'GET /api/clients/c1/export',
   'POST /api/bookings/b1/status/../../billing/cancel', 'GET /api/businessx', 'POST /onboarding/complete',
 ];
 

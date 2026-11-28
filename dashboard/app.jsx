@@ -114,6 +114,21 @@ function fmtServices(v) {
   return v ? String(v) : '';
 }
 
+// 210 -> "3 h 30 min" (screen only; never for the voice AI)
+function fmtLength(mins) {
+  const m = parseInt(mins, 10) || 0;
+  const h = Math.floor(m / 60), r = m % 60;
+  return [h ? `${h} h` : '', r ? `${r} min` : ''].filter(Boolean).join(' ') || '0 min';
+}
+const minutesToHHMM = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+// "2:00 PM – 5:30 PM" when the booking has a length, else just the start
+function fmtTimeRange(b) {
+  const start = timeToMinutes(b.appointment_time);
+  const len = parseInt(b.duration_minutes, 10);
+  if (start === 9999 || !(len > 0)) return fmtTime(b.appointment_time);
+  return `${fmtTime(b.appointment_time)} – ${fmtTime(minutesToHHMM(start + len))}`;
+}
+
 function fmtMoney(n, decimals = 0) {
   const num = Number(n || 0);
   return '$' + num.toLocaleString('en-CA', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
@@ -524,6 +539,7 @@ function StatCard({ icon, label, value, sub }) {
 let SHOP_TZ = null;
 // A team member signed in (not the owner): Bookings, Walk-ins and Clients only. Set by App.
 let VIEWER = { role: 'owner', name: '' };
+let SHOP = null; // the signed-in shop (team list for Edit booking)
 const isStaff = () => VIEWER.role === 'staff';
 function shopNow() {
   try {
@@ -621,7 +637,7 @@ const isDone = b => ['completed', 'no-show', 'no_show'].includes(String(b.status
 const isNoShow = b => ['no-show', 'no_show'].includes(String(b.status || '').toLowerCase());
 const isWalkInRow = b => String(b.id || '').startsWith('walkin-') || String(b.status || '').toLowerCase() === 'walk-in';
 
-function BookingActions({ booking, onChange, onCancelClick, onAssignClick }) {
+function BookingActions({ booking, onChange, onCancelClick, onAssignClick, onEditClick }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   if (!booking.appointment_date || isWalkInRow(booking)) return null;
@@ -653,6 +669,8 @@ function BookingActions({ booking, onChange, onCancelClick, onAssignClick }) {
   else if (hasStarted(booking)) items = [completed, noShow, 'divider', cancel];
   else items = [cancel];
   if (assign && !isCancelled(booking)) items = [assign, items[0] === cancel ? 'divider' : null, ...items].filter(Boolean);
+  // Change time, length, services (not on cancelled bookings)
+  if (onEditClick && !isCancelled(booking)) items = [{ label: 'Edit time, length or services…', icon: 'edit', onSelect: () => onEditClick(booking) }, ...items];
 
   return <ActionMenu label={`Actions for ${who}, ${fmtDay(booking.appointment_date)} ${fmtTime(booking.appointment_time)}`} items={items} busy={busy} />;
 }
@@ -774,6 +792,178 @@ function CancelBookingDialog({ booking, onClose, onCancelled }) {
   );
 }
 
+// Edit a booking after talking to the customer: move it, make it longer, add a
+// service, change the team member or the note. A clash with another booking,
+// blocked time or opening hours shows a warning and "Save anyway": the shop may
+// overlap bookings on purpose (the AI never books into them).
+function EditBookingDialog({ booking, business = SHOP, onClose, onSaved }) {
+  const toast = useToast();
+  const members = normalizeTeam(business?.team_members || business?.barbers).map(m => m.name).filter(Boolean);
+  const initialServices = (Array.isArray(booking.service_ids) ? booking.service_ids : [booking.service_ids])
+    .flatMap(x => String(x || '').split(/\s+\+\s+/)).map(x => x.trim()).filter(Boolean);
+  const [menu, setMenu] = useState(null);
+  const [form, setForm] = useState({
+    services: initialServices,
+    date: booking.appointment_date,
+    time: String(booking.appointment_time || '').slice(0, 5),
+    duration: parseInt(booking.duration_minutes, 10) > 0 ? parseInt(booking.duration_minutes, 10) : null, // null until the menu loads
+    teamMember: booking.preferred_barber || '',
+    notes: bookingNote(booking),
+  });
+  const [textTouched, setTextTouched] = useState(false);
+  const [textCustomer, setTextCustomer] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [warning, setWarning] = useState(''); // 409 from the server: confirm to save anyway
+
+  const lengthOf = name => {
+    const hit = (menu || []).find(x => String(x.name).toLowerCase() === String(name).toLowerCase());
+    return parseInt(hit?.duration_minutes, 10) || 0;
+  };
+
+  useEffect(() => {
+    api('/api/services')
+      .then(d => {
+        const list = d.services || [];
+        setMenu(list);
+        // No saved length: start from the services' total (or an hour)
+        setForm(f => {
+          if (f.duration) return f;
+          const total = f.services.reduce((sum, n) => sum + (parseInt(list.find(x => String(x.name).toLowerCase() === n.toLowerCase())?.duration_minutes, 10) || 0), 0);
+          return { ...f, duration: total || 60 };
+        });
+      })
+      .catch(() => { setMenu([]); setForm(f => (f.duration ? f : { ...f, duration: 60 })); });
+  }, []);
+
+  const set = (k, v) => { setForm(f => ({ ...f, [k]: v })); setWarning(''); setError(''); };
+  // Adding a service adds its length, removing one takes it off (the shop can still type any length)
+  const addService = name => {
+    if (!name || form.services.some(x => x.toLowerCase() === name.toLowerCase())) return;
+    setForm(f => ({ ...f, services: [...f.services, name], duration: (f.duration || 0) + lengthOf(name) }));
+    setWarning('');
+  };
+  const removeService = name => {
+    setForm(f => ({ ...f, services: f.services.filter(x => x !== name), duration: Math.max(5, (f.duration || 0) - lengthOf(name)) }));
+    setWarning('');
+  };
+
+  const hours = Math.floor((form.duration || 0) / 60);
+  const mins = (form.duration || 0) % 60;
+  const setLength = (h, m) => set('duration', Math.max(5, h * 60 + m));
+  const servicesTotal = form.services.reduce((sum, n) => sum + lengthOf(n), 0);
+
+  const timeChanged = form.date !== booking.appointment_date || form.time !== String(booking.appointment_time || '').slice(0, 5);
+  const hasPhone = !!booking.customer_phone;
+  const sendText = hasPhone && (textTouched ? textCustomer : timeChanged); // on by default once the time moves
+  const startMin = timeToMinutes(form.time);
+  const endsAt = startMin !== 9999 && form.duration ? fmtTime(minutesToHHMM(startMin + form.duration)) : '';
+  const nothingChanged = !timeChanged
+    && form.duration === parseInt(booking.duration_minutes, 10)
+    && form.teamMember === (booking.preferred_barber || '')
+    && form.notes === bookingNote(booking)
+    && form.services.join('|') === initialServices.join('|');
+
+  const save = async () => {
+    setError('');
+    if (!form.services.length) { setError('Pick at least one service.'); return; }
+    if (!form.date || !form.time) { setError('Pick a date and time.'); return; }
+    setSaving(true);
+    try {
+      const d = await api(`/api/bookings/${booking.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          services: form.services, date: form.date, time: form.time, durationMinutes: form.duration,
+          teamMember: form.teamMember, notes: form.notes, textCustomer: sendText, force: !!warning,
+        }),
+      });
+      onSaved(d.booking);
+      const who = booking.customer_name || 'Booking';
+      if (sendText) toast(d.texted ? `${who} updated and texted the new details` : `${who} updated. The text didn't send`, d.texted ? undefined : 'error');
+      else toast(`${who} updated`);
+      onClose();
+    } catch (err) {
+      if (err.status === 409) setWarning(err.message); else setError(err.message);
+      setSaving(false);
+    }
+  };
+
+  const addable = (menu || []).filter(x => !form.services.some(n => n.toLowerCase() === String(x.name).toLowerCase()));
+
+  return (
+    <Modal title="Edit booking" onClose={onClose} actions={<>
+      <button className="btn btn--secondary" onClick={onClose} disabled={saving}>Cancel</button>
+      <button className="btn btn--primary" form="edit-booking-form" type="submit" disabled={saving || !form.duration || nothingChanged}>
+        {saving ? 'Saving…' : warning ? 'Save anyway' : 'Save changes'}
+      </button>
+    </>}>
+      <p><strong>{booking.customer_name || 'This customer'}</strong>{booking.customer_phone ? ` · ${fmtPhone(booking.customer_phone)}` : ''}</p>
+      <form id="edit-booking-form" className="stack" style={{ gap: 16 }} onSubmit={e => { e.preventDefault(); save(); }}>
+        <div className="form-grid">
+          <Field label="Services" className="span-2">
+            <div className="chips">
+              {form.services.map(n => (
+                <span key={n} className="chip">
+                  {n}
+                  <button type="button" className="chip-remove" aria-label={`Remove ${n}`} disabled={saving || form.services.length === 1} onClick={() => removeService(n)}>
+                    <Icon name="x" />
+                  </button>
+                </span>
+              ))}
+            </div>
+            {addable.length > 0 && (
+              <select className="select" aria-label="Add a service" value="" disabled={saving} onChange={e => addService(e.target.value)} style={{ marginTop: 8 }}>
+                <option value="">+ Add a service…</option>
+                {addable.map(x => <option key={x.id || x.name} value={x.name}>{x.name}{x.duration_minutes ? ` · ${fmtLength(x.duration_minutes)}` : ''}</option>)}
+              </select>
+            )}
+          </Field>
+          <Field label="Date" htmlFor="eb-date">
+            <input id="eb-date" className="input" type="date" required value={form.date} onChange={e => set('date', e.target.value)} />
+          </Field>
+          <Field label="Start time" htmlFor="eb-time">
+            <input id="eb-time" className="input" type="time" step="300" required value={form.time} onChange={e => set('time', e.target.value)} />
+          </Field>
+          <Field label="Length" htmlFor="eb-hours" className="span-2"
+            hint={form.duration ? <>Ends at {endsAt}.{servicesTotal > 0 && servicesTotal !== form.duration && <> The services add up to {fmtLength(servicesTotal)}. <button type="button" className="link-name" onClick={() => set('duration', servicesTotal)}>Use that</button></>}</> : 'Loading…'}>
+            <div className="row" style={{ gap: 8 }}>
+              <div className="input-group input-group--suffix">
+                <select id="eb-hours" className="select" aria-label="Hours" value={hours} disabled={!form.duration} onChange={e => setLength(parseInt(e.target.value, 10), mins)}>
+                  {Array.from({ length: 13 }, (_, h) => <option key={h} value={h}>{h}</option>)}
+                </select>
+                <span className="input-addon">h</span>
+              </div>
+              <div className="input-group input-group--suffix">
+                <select className="select" aria-label="Minutes" value={mins - (mins % 5)} disabled={!form.duration} onChange={e => setLength(hours, parseInt(e.target.value, 10))}>
+                  {Array.from({ length: 12 }, (_, i) => i * 5).map(m => <option key={m} value={m}>{String(m).padStart(2, '0')}</option>)}
+                </select>
+                <span className="input-addon">min</span>
+              </div>
+            </div>
+          </Field>
+          {members.length > 1 && (
+            <Field label="With" htmlFor="eb-member" className="span-2">
+              <select id="eb-member" className="select" value={form.teamMember} onChange={e => set('teamMember', e.target.value)}>
+                <option value="">Anyone</option>
+                {members.map(m => <option key={m} value={m}>{m}</option>)}
+                {form.teamMember && !members.includes(form.teamMember) && <option value={form.teamMember}>{form.teamMember}</option>}
+              </select>
+            </Field>
+          )}
+          <Field label="Notes" optional htmlFor="eb-notes" className="span-2">
+            <input id="eb-notes" className="input" maxLength={500} value={form.notes} onChange={e => set('notes', e.target.value)} />
+          </Field>
+        </div>
+        <SwitchRow id="eb-text" title="Text the customer the new details"
+          description={hasPhone ? `Sent to ${fmtPhone(booking.customer_phone)} from your Bimbly number.` : 'No phone number on this booking.'}
+          checked={sendText} disabled={!hasPhone || saving} onChange={v => { setTextTouched(true); setTextCustomer(v); }} />
+        {warning && <Notice type="warn">{warning} You can still save it. The AI receptionist won't book anyone into overlapping time.</Notice>}
+        {error && <Notice type="error">{error}</Notice>}
+      </form>
+    </Modal>
+  );
+}
+
 // Notes worth showing ("none" is what the AI writes when there are none)
 const bookingNote = b => { const n = String(b.special_requests || '').trim(); return n && !/^(none|no|n\/a|-)$/i.test(n) ? n : ''; };
 
@@ -782,6 +972,7 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
   const [busy, setBusy] = useState(false);
   const [toCancel, setToCancel] = useState(null);
   const [toAssign, setToAssign] = useState(null);
+  const [toEdit, setToEdit] = useState(null);
 
   if (!bookings.length) return <EmptyState icon="phone" title={emptyTitle} sub={emptySub} />;
   const showActions = !!onBookingChange && bookings.some(b => !isWalkInRow(b));
@@ -807,7 +998,7 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
             <tr key={b.id} className={isCancelled(b) ? 'is-cancelled' : ''}>
               <td className="nowrap">
                 <div className="cell-name">{fmtDay(b.appointment_date) || '-'}</div>
-                <div className="cell-sub num">{fmtTime(b.appointment_time)}</div>
+                <div className="cell-sub num">{fmtTimeRange(b)}</div>
               </td>
               {showCustomer && (
                 <td className="nowrap">
@@ -845,7 +1036,7 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
               )}
               {showActions && (
                 <td className="col-actions">
-                  <BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} onAssignClick={setToAssign} />
+                  <BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} onAssignClick={setToAssign} onEditClick={setToEdit} />
                 </td>
               )}
             </tr>
@@ -857,7 +1048,7 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
         {bookings.map(b => (
           <li key={b.id} className={`booking-card ${isCancelled(b) ? 'is-cancelled' : ''}`}>
             <div className="booking-card-top">
-              <span className="booking-card-when">{fmtDay(b.appointment_date)} · {fmtTime(b.appointment_time)}</span>
+              <span className="booking-card-when">{fmtDay(b.appointment_date)} · {fmtTimeRange(b)}</span>
               <StatusBadge status={b.status} />
             </div>
             {showCustomer && (
@@ -870,13 +1061,14 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
             <div className="booking-card-foot">
               <BookedBy booking={b} />
               {showDeposits && <DepositBadge status={b.deposit_status} />}
-              {showActions && <span className="booking-card-actions"><BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} onAssignClick={setToAssign} /></span>}
+              {showActions && <span className="booking-card-actions"><BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} onAssignClick={setToAssign} onEditClick={setToEdit} /></span>}
             </div>
           </li>
         ))}
       </ul>
       {toCancel && <CancelBookingDialog booking={toCancel} onClose={() => setToCancel(null)} onCancelled={onBookingChange} />}
       {toAssign && <AssignMemberDialog booking={toAssign} onClose={() => setToAssign(null)} onAssigned={onBookingChange} />}
+      {toEdit && <EditBookingDialog booking={toEdit} onClose={() => setToEdit(null)} onSaved={onBookingChange} />}
       {noShow && (
         <ConfirmDialog
           title="Charge the no-show deposit?"
@@ -1380,6 +1572,7 @@ function BookingsPage({ business, clients, go, initialDate }) {
 function BookingsByTeam({ bookings, team, member, onBookingChange, showDates, emptyTitle }) {
   const [toCancel, setToCancel] = useState(null);
   const [toAssign, setToAssign] = useState(null);
+  const [toEdit, setToEdit] = useState(null);
   const key = n => String(n || '').trim().toLowerCase();
   // All team members, one member, or (for "__none") only the no-team-member group
   const groups = team
@@ -1405,17 +1598,17 @@ function BookingsByTeam({ bookings, team, member, onBookingChange, showDates, em
                   <li key={b.id} className={`team-row ${isCancelled(b) ? 'is-cancelled' : ''}`}>
                     <div className="team-row-when">
                       {showDates && <span className="team-row-day">{fmtDay(b.appointment_date)}</span>}
-                      <span className="team-row-time">{fmtTime(b.appointment_time)}</span>
+                      <span className="team-row-time" title={fmtTimeRange(b)}>{fmtTime(b.appointment_time)}</span>
                     </div>
                     <div className="team-row-body">
                       <div className="team-row-top">
                         <span className="team-row-name">{b.customer_name || 'Unknown caller'}</span>
                         <StatusBadge status={b.status} />
                       </div>
-                      <div className="team-row-service">{fmtServices(b.service_ids) || 'Appointment'}</div>
+                      <div className="team-row-service">{fmtServices(b.service_ids) || 'Appointment'}{parseInt(b.duration_minutes, 10) > 0 && <span className="muted"> · {fmtLength(b.duration_minutes)}</span>}</div>
                     </div>
                     <div className="team-row-actions">
-                      <BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} onAssignClick={setToAssign} />
+                      <BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} onAssignClick={setToAssign} onEditClick={setToEdit} />
                     </div>
                   </li>
                 ))}
@@ -1426,6 +1619,7 @@ function BookingsByTeam({ bookings, team, member, onBookingChange, showDates, em
       })}
       {toCancel && <CancelBookingDialog booking={toCancel} onClose={() => setToCancel(null)} onCancelled={onBookingChange} />}
       {toAssign && <AssignMemberDialog booking={toAssign} onClose={() => setToAssign(null)} onAssigned={onBookingChange} />}
+      {toEdit && <EditBookingDialog booking={toEdit} onClose={() => setToEdit(null)} onSaved={onBookingChange} />}
     </div>
   );
 }
@@ -3766,6 +3960,7 @@ function App() {
   const { page, sub } = route;
   if (business.timezone) SHOP_TZ = business.timezone;
   VIEWER = business.viewer || { role: 'owner', name: '' };
+  SHOP = business;
   let known = TITLES[page] ? page : 'home';
   if (isStaff() && !STAFF_PAGES.includes(known)) known = 'bookings';
 

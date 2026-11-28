@@ -8,7 +8,7 @@ const QRCode = require('qrcode');
 const queueService = require('./queueService');
 const { rebuildAndPatchVapiPrompt } = require('./vapiService');
 const { fetchAll } = require('./fetchAll');
-const { sortServices, cleanLabel, cleanList } = require('./serviceMenu');
+const { sortServices, cleanLabel, cleanList, splitServiceNames } = require('./serviceMenu');
 const { isLockedAccount, LOCKED_MESSAGE } = require('./lockedAccounts');
 const bcrypt = require('bcryptjs');
 const { DateTime } = require('luxon');
@@ -16,7 +16,7 @@ const { passwordError, normalizeEmail } = require('./signupValidation');
 const { planAllowsStaff } = require('./staffAccess');
 const availability = require('./availabilityService');
 const { createCalendarEvent, deleteCalendarEvent, updateCalendarEvent } = require('./calendarService');
-const { sendCustomerSMS, sendCancellationSMS } = require('./notificationService');
+const { sendCustomerSMS, sendCancellationSMS, sendRescheduleSMS } = require('./notificationService');
 const { maybeScheduleReminder } = require('./reminderService');
 const { phoneKey, phoneVariants, toE164, ensureClient, sameName, bookingsByClient, statsByClient } = require('./clientService');
 
@@ -1265,6 +1265,100 @@ router.post('/api/bookings/:id/assign', async (req, res) => {
   } catch (err) {
     console.error('POST /api/bookings/:id/assign error:', err.message);
     res.status(500).json({ error: 'We could not change the team member. Please try again.' });
+  }
+});
+
+// ── Edit a booking: time, length, services, team member, notes ───────────────
+// PUT /api/bookings/:id { services: [names], date, time, durationMinutes, teamMember
+// ('' = anyone), notes, textCustomer, force }. The owner or a team member can make a
+// booking longer, move it, or add a service after talking to the customer.
+// A clash (another booking for that team member, blocked time, outside hours)
+// → 409 { reason, error } unless force: overlaps the SHOP makes are allowed.
+// The AI never books into them: availability reads each booking's duration_minutes.
+const MAX_EDIT_MINUTES = 12 * 60;
+const isSamplePhone = p => /^\+1\d{3}55501\d{2}$/.test(String(p || '')); // demo shop's fictional numbers
+const editClashText = (reason, conflict, member) => {
+  if (conflict) return conflictText(member, conflict);
+  if (reason === 'member_busy' && member) return `${member} is busy then.`;
+  if (reason === 'busy') return 'Everyone who does this service is already booked then.';
+  return SLOT_REASONS[reason] || 'That time isn’t free.';
+};
+
+router.put('/api/bookings/:id', async (req, res) => {
+  const b = req.body || {};
+  const str = v => (typeof v === 'string' ? v.trim() : '');
+  const date = str(b.date);
+  const time = str(b.time).slice(0, 5);
+  const duration = parseInt(b.durationMinutes, 10);
+  const teamMember = str(b.teamMember);
+  const notes = str(b.notes);
+  const services = [...new Set(splitServiceNames(Array.isArray(b.services) ? b.services : []).map(x => x.slice(0, 100)))];
+
+  if (!services.length) return res.status(400).json({ error: 'Pick at least one service.' });
+  if (services.length > 10) return res.status(400).json({ error: 'A booking can have up to 10 services.' });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !DateTime.fromISO(date).isValid) return res.status(400).json({ error: 'Pick a date.' });
+  if (!/^\d{2}:\d{2}$/.test(time)) return res.status(400).json({ error: 'Pick a time.' });
+  if (!Number.isFinite(duration) || duration < 5 || duration > MAX_EDIT_MINUTES) return res.status(400).json({ error: 'Length must be between 5 minutes and 12 hours.' });
+  const startMinutes = parseInt(time.slice(0, 2), 10) * 60 + parseInt(time.slice(3), 10);
+  if (startMinutes >= 24 * 60 || startMinutes + duration > 24 * 60) return res.status(400).json({ error: 'The appointment has to end by midnight.' });
+  if (notes.length > 500) return res.status(400).json({ error: 'Notes can be up to 500 characters.' });
+
+  const members = normalizeTeamMembers(req.business.team_members || req.business.barbers).map(m => m.name).filter(Boolean);
+  const member = teamMember ? members.find(m => m.toLowerCase() === teamMember.toLowerCase()) : '';
+  if (teamMember && members.length && !member) return res.status(400).json({ error: 'Pick a team member from your team.' });
+
+  try {
+    const booking = await ownBooking(req);
+    if (!booking) return res.status(404).json({ error: 'Booking not found.' });
+    if (isCancelledStatus(booking.status)) return res.status(409).json({ error: 'This booking was cancelled. Restore it first.' });
+
+    const oldTime = String(booking.appointment_time || '').slice(0, 5);
+    const timeChanged = booking.appointment_date !== date || oldTime !== time;
+    const newMember = member || (members.length ? null : teamMember || null);
+
+    if (!b.force) {
+      try {
+        const check = await availability.checkEdit(req.business, booking.id, {
+          date, time, duration, service: services, teamMember: newMember || undefined, ignorePast: !timeChanged,
+        });
+        if (!check.available) {
+          return res.status(409).json({ reason: check.reason, error: editClashText(check.reason, check.conflict, newMember) });
+        }
+      } catch (checkErr) {
+        console.error('PUT /api/bookings/:id availability check failed, saving anyway:', checkErr.message);
+      }
+    }
+
+    const updates = {
+      service_ids: services,
+      appointment_date: date,
+      appointment_time: time + ':00',
+      duration_minutes: duration,
+      preferred_barber: newMember,
+      special_requests: notes || null,
+    };
+    // New time → the reminder is due again for the new time (not for the demo's fictional numbers)
+    if (timeChanged && booking.customer_phone && !isSamplePhone(booking.customer_phone)) updates.reminder_sent = false;
+
+    const { data: updated, error: upErr } = await supabase.from('bookings').update(updates).eq('id', booking.id).select().single();
+    if (upErr) throw upErr;
+
+    const wantText = !!b.textCustomer && !!updated.customer_phone && !isSamplePhone(updated.customer_phone);
+    const { data: business } = await supabase.from('businesses').select('*').eq('id', req.business.id).single();
+    const texted = wantText && business ? await sendRescheduleSMS(business, updated) : false;
+
+    // Google event moves too; a reminder goes out now if the new time is under 24h away
+    Promise.resolve().then(async () => {
+      if (business && business.google_access_token) await updateCalendarEvent(business, updated);
+      if (business && updates.reminder_sent === false) await maybeScheduleReminder(business, updated);
+    }).catch(e => console.error('Booking edit follow-up error:', e.message));
+
+    const by = req.staff ? req.staff.name : 'owner';
+    console.log(`✏️  Booking ${booking.id} edited by ${by}: ${booking.appointment_date} ${oldTime} ${booking.duration_minutes || '?'}m → ${date} ${time} ${duration}m${b.force ? ' (forced)' : ''}${texted ? ' (customer texted)' : ''}`);
+    res.json({ booking: updated, texted, timeChanged });
+  } catch (err) {
+    console.error('PUT /api/bookings/:id error:', err.message);
+    res.status(500).json({ error: 'We could not save the changes. Please try again.' });
   }
 });
 
