@@ -3240,7 +3240,12 @@ function OnboardingPage({ go }) {
           business_hours: biz.business_hours || {},
           barbers: team.length ? team : (biz.owner_name ? [{ name: biz.owner_name, role: '', calendarId: '' }] : []),
           services: svcs.length > 0
-            ? svcs.map(x => ({ name: x.name || '', price: x.price ?? '', duration_minutes: x.duration_minutes ?? '', description: x.description }))
+            // Keep every field: finishing setup replaces the whole menu, so anything left out here is wiped
+            ? svcs.map(x => ({
+                name: x.name || '', price: x.price ?? '', duration_minutes: x.duration_minutes ?? '', description: x.description,
+                category: x.category, subcategory: x.subcategory, sort_order: x.sort_order,
+                staff_roles: x.staff_roles, staff_members: x.staff_members,
+              }))
             : (SERVICE_DEFAULTS[bizType] || SERVICE_DEFAULTS['Barbershop']),
         });
       })
