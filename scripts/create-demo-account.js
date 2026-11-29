@@ -6,6 +6,8 @@
  *   framar     Framar Salon, demo@bimblyai.com (hair salon, Richmond Hill)
  *   fade-room  Fade Room, faderoom@bimblyai.com (barbershop, Toronto): the example shop in the
  *              website's Features screenshots
+ *   minh-nail-bar  Minh Nail Bar, naildemo@bimblyai.com (nail salon, North York): the real salon's
+ *              Fresha menu (categories, add-ons as their own services), made-up team of six
  *
  *   node scripts/create-demo-account.js --password '<password>'   # first run: creates everything
  *   node scripts/create-demo-account.js --reset-data               # new sample bookings/clients/walk-ins around the
@@ -199,6 +201,958 @@ const FADE_FIRST = ['Marcus', 'Dev', 'Omar', 'Liam', 'Kevin', 'Tyler', 'Andre', 
 const FADE_LAST = ['Reid', 'Patel', 'Haddad', 'Chen', 'Brooks', 'Nguyen', 'Lopes', 'Ellis', 'Rossi', 'Carter', 'Singh', 'Brown', 'Wilson', 'Khan', 'Park', 'Murphy', 'Silva', 'Ahmed', 'Fraser', 'Taylor', 'Lam', 'Costa', 'Okafor', 'Mensah', 'Tremblay'];
 const FADE_LUNCH = { weekdays: [2, 3, 4, 5], start: 13 * 60, end: 13 * 60 + 30 }; // Tue–Fri 1:00–1:30pm
 
+// ── Minh Nail Bar (real Toronto salon's menu, copied for a nail salon demo; made-up team) ──
+// Generated from the Minh Nail Bar Fresha menu (services, add-ons, prices, times and descriptions as listed there)
+const MINH_SERVICES_RAW = [
+  [
+  "Shellac Manicure & Shellac Pedicure",
+  87.0,
+  100,
+  "Manicures & Pedicures",
+  "Signature Pairings",
+  "Hands done, toes done, easy choice. ✨ A fresh shellac finish for a polished hands-and-toes look.",
+  null
+  ],
+  [
+  "Shellac Manicure & Classic Pedicure",
+  77.0,
+  90,
+  "Manicures & Pedicures",
+  "Signature Pairings",
+  "A little shellac up top, a little self-care below. 💅 Shellac for your hands with classic care for your toes.",
+  null
+  ],
+  [
+  "Classic Manicure & Classic Pedicure",
+  62.0,
+  75,
+  "Manicures & Pedicures",
+  "Signature Pairings",
+  "Clean, simple, timeless. A fresh mani-pedi pairing for natural nails, tidy cuticles, and an effortless polished look.",
+  null
+  ],
+  [
+  "Classic Manicure & Shellac Pedicure",
+  72.0,
+  90,
+  "Manicures & Pedicures",
+  "Signature Pairings",
+  "Classic hands, shellac toes. Perfect if you prefer a natural manicure with a polished shellac finish on your toes.",
+  null
+  ],
+  [
+  "Deluxe Classic Manicure & Deluxe Classic Pedicure",
+  100.0,
+  105,
+  "Manicures & Pedicures",
+  "Signature Pairings",
+  "Soft, clean, and fully cared for. A deluxe natural-nail pairing with aromatic soak, mineral salt, sugar scrub, mud mask, and massage butter for hands and feet that feel smoother, softer, and refreshed.",
+  null
+  ],
+  [
+  "Shellac Manicure & Deluxe Shellac Pedicure",
+  105.0,
+  120,
+  "Manicures & Pedicures",
+  "Signature Pairings",
+  "Hands polished, feet fully spoiled. Shellac for your hands paired with our deluxe pedicure upgrade: aromatic soak, mineral salt, sugar scrub, mud mask, and massage butter for the ultimate foot-care refresh.",
+  null
+  ],
+  [
+  "Deluxe Shellac Manicure & Deluxe Shellac Pedicure",
+  125.0,
+  135,
+  "Manicures & Pedicures",
+  "Signature Pairings",
+  "The full treat-yourself experience. Shellac finish for hands and feet, paired with our deluxe spa upgrade: aromatic soak, mineral salt, sugar scrub, mud mask, and massage butter for a head-to-toe polished, pampered finish.",
+  null
+  ],
+  [
+  "Classic Manicure",
+  25.0,
+  35,
+  "Manicures & Pedicures",
+  "Manicures",
+  "Clean, fresh, and effortlessly polished. A simple manicure for natural nails, tidy cuticles, and a neat finished look.",
+  null
+  ],
+  [
+  "Shellac Manicure",
+  40.0,
+  45,
+  "Manicures & Pedicures",
+  "Manicures",
+  "A clean shellac finish for fresh, polished nails with a little extra “done” energy.",
+  null
+  ],
+  [
+  "Deluxe Classic Manicure",
+  45.0,
+  45,
+  "Manicures & Pedicures",
+  "Manicures",
+  "Classic nail care, upgraded into a full hand-care ritual. Includes an aromatic soak, mineral salt, sugar scrub, mud mask, and massage butter for hands that feel softer, smoother, and beautifully refreshed.",
+  null
+  ],
+  [
+  "Deluxe Shellac Manicure",
+  60.0,
+  60,
+  "Manicures & Pedicures",
+  "Manicures",
+  "A shellac finish with the full deluxe treatment. Enjoy an aromatic soak, mineral salt, sugar scrub, mud mask, and massage butter for a polished look with extra hand-care indulgence.",
+  null
+  ],
+  [
+  "Classic Pedicure",
+  40.0,
+  45,
+  "Manicures & Pedicures",
+  "Pedicures",
+  "Fresh toes, clean cuticles, happy feet. A simple pedicure for grooming, care, and a neat polished finish.",
+  null
+  ],
+  [
+  "Shellac Pedicure",
+  50.0,
+  50,
+  "Manicures & Pedicures",
+  "Pedicures",
+  "A clean shellac finish for fresh-looking toes with that just-done feeling.",
+  null
+  ],
+  [
+  "Deluxe Classic Pedicure",
+  60.0,
+  55,
+  "Manicures & Pedicures",
+  "Pedicures",
+  "Your classic pedicure, taken all the way up. This deluxe upgrade includes an aromatic soak, mineral salt, sugar scrub, mud mask, and massage butter for softer-feeling, smoother, refreshed feet.",
+  null
+  ],
+  [
+  "Deluxe Shellac Pedicure",
+  70.0,
+  60,
+  "Manicures & Pedicures",
+  "Pedicures",
+  "Shellac toes, but make it a spa moment. Includes an aromatic soak, mineral salt, sugar scrub, mud mask, and massage butter for feet that feel deeply refreshed and beautifully cared for.",
+  null
+  ],
+  [
+  "Regular Polish Change - Hands",
+  15.0,
+  20,
+  "Manicures & Pedicures",
+  "Polish Change",
+  "Fresh colour, quick reset. A simple polish refresh for hands when your nails need a clean new shade.",
+  null
+  ],
+  [
+  "Regular Polish Change - Feet",
+  20.0,
+  20,
+  "Manicures & Pedicures",
+  "Polish Change",
+  "Fresh toes, fast refresh. A simple polish change for feet when you want clean colour without the full pedicure.",
+  null
+  ],
+  [
+  "Shellac Polish Change - Hands",
+  30.0,
+  35,
+  "Manicures & Pedicures",
+  "Polish Change",
+  "Fresh shellac finish, quick reset. A simple hands refresh when you want your nails looking polished again.",
+  null
+  ],
+  [
+  "Shellac Polish Change - Feet",
+  35.0,
+  35,
+  "Manicures & Pedicures",
+  "Polish Change",
+  "Fresh shellac finish, easy reset. A simple toes refresh when your pedicure needs a clean update.",
+  null
+  ],
+  [
+  "Aprés Gel-X Extension",
+  80.0,
+  90,
+  "Nail Enhancements",
+  "Gel-X",
+  "A premium soft-gel extension system with a lightweight, modern feel. Perfect for a clean, elevated nail look.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician"
+  ]
+  ],
+  [
+  "Bio Gel Extension",
+  75.0,
+  90,
+  "Nail Enhancements",
+  "Bio Gel",
+  "A structured gel enhancement for a polished, supported nail look. Great if you want extra shape, structure, or added length.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician"
+  ]
+  ],
+  [
+  "Bio Gel Overlay",
+  60.0,
+  60,
+  "Nail Enhancements",
+  "Bio Gel",
+  "Strength without extra length. Bio Gel overlay adds structure over your natural nails for a clean, reinforced finish.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Bio Gel Refill",
+  60.0,
+  75,
+  "Nail Enhancements",
+  "Bio Gel",
+  "Keep your Bio Gel set looking fresh. A maintenance service to rebalance growth and refresh the finished look.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Acrylic Extension",
+  75.0,
+  90,
+  "Nail Enhancements",
+  "Acrylic",
+  "Classic added length with a strong, sculpted feel. Perfect when you want a bold, enhanced nail look.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician"
+  ]
+  ],
+  [
+  "Acrylic Overlay",
+  60.0,
+  60,
+  "Nail Enhancements",
+  "Acrylic",
+  "Acrylic strength without extra length. Adds structure over your natural nails for a reinforced, polished finish.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Acrylic Refill",
+  60.0,
+  75,
+  "Nail Enhancements",
+  "Acrylic",
+  "Keep your acrylic set looking fresh. A maintenance service to rebalance growth and refresh the finished look.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Shellac Polish Removal (With Service)",
+  5.0,
+  10,
+  "Removals & Repairs",
+  "Removals",
+  "For shellac removal before a new service. We’ll remove your current shellac so your nails are ready for your next fresh finish.",
+  null
+  ],
+  [
+  "Shellac Polish Removal (Without Service)",
+  10.0,
+  15,
+  "Removals & Repairs",
+  "Removals",
+  "Shellac removal only. This option is for clients who need shellac removed without booking a new manicure or pedicure.",
+  null
+  ],
+  [
+  "Nail Set Removal — Done at Minh Nail Bar (Gel-X / Bio / Acrylic)",
+  15.0,
+  25,
+  "Removals & Repairs",
+  "Removals",
+  "For Gel-X, Bio Gel, or Acrylic sets originally done at Minh Nail Bar. We’ll remove the set with care before your next service or as a standalone removal.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Nail Set Removal — Done Elsewhere (Gel-X / Bio / Acrylic)",
+  20.0,
+  25,
+  "Removals & Repairs",
+  "Removals",
+  "For Gel-X, Bio Gel, or Acrylic sets done at another salon. Removal may take extra care depending on the product, application, and condition of the existing set.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Shellac Nail Repair — Within 7 Days",
+  0,
+  15,
+  "Removals & Repairs",
+  "Repairs",
+  "Covered by our Minh Nail Bar service guarantee if booked within 7 calendar days / 168 hours from the completion of your original shellac service. No charge for eligible shellac nail repairs.",
+  null
+  ],
+  [
+  "Shellac Nail Repair — After 7 Days",
+  5.0,
+  15,
+  "Removals & Repairs",
+  "Repairs",
+  "For shellac nail repairs booked more than 7 calendar days / 168 hours after the completion of your original shellac service. Repairs are $5 per nail that needs repair.",
+  null
+  ],
+  [
+  "Nail Enhancement Repair — Within 10 Days (Gel-X / Bio / Acrylic)",
+  0,
+  15,
+  "Removals & Repairs",
+  "Repairs",
+  "Covered by our Minh Nail Bar service guarantee if booked within 10 calendar days / 240 hours from the completion of your original Gel-X, Bio Gel, or Acrylic service. No charge for eligible enhancement repairs.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Nail Enhancement Repair — After 10 Days (Gel-X / Bio / Acrylic)",
+  8.0,
+  15,
+  "Removals & Repairs",
+  "Repairs",
+  "For Gel-X, Bio Gel, or Acrylic repairs booked more than 10 calendar days / 240 hours after the completion of your original enhancement service. Repairs start at $8 per nail that needs repair.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Classic Manicure & Classic Pedicure (Youth)",
+  47.0,
+  45,
+  "Youth Menu (12 & under)",
+  "Manicures & Pedicures",
+  "A fresh hands-and-toes reset. Simple nail care with tidy cuticles, clean shaping, and a polished finish.",
+  null
+  ],
+  [
+  "Classic Manicure (Youth)",
+  20.0,
+  20,
+  "Youth Menu (12 & under)",
+  "Manicures & Pedicures",
+  "Clean nails, fresh finish. A simple manicure with light care, tidy shaping, and a polished look.",
+  null
+  ],
+  [
+  "Classic Pedicure (Youth)",
+  30.0,
+  25,
+  "Youth Menu (12 & under)",
+  "Manicures & Pedicures",
+  "Fresh toes, clean finish. A simple pedicure with light care, tidy nails, and a polished toe look.",
+  null
+  ],
+  [
+  "Polish Change - Hands (Youth)",
+  10.0,
+  15,
+  "Youth Menu (12 & under)",
+  "Polish Change",
+  "Quick colour refresh, easy choice. A simple polish change for hands when it’s time for a new shade.",
+  null
+  ],
+  [
+  "Polish Change - Feet (Youth)",
+  15.0,
+  15,
+  "Youth Menu (12 & under)",
+  "Polish Change",
+  "Fresh toes, quick reset. A simple polish change for feet when they want a clean new shade.",
+  null
+  ],
+  [
+  "Shellac Manicure & Shellac Pedicure (Youth)",
+  67.0,
+  70,
+  "Youth Menu (12 & under)",
+  "Manicures & Pedicures",
+  "Hands done, toes done, fully polished. ✨ A shellac finish for a fresh hands-and-toes look.",
+  null
+  ],
+  [
+  "Shellac Manicure (Youth)",
+  30.0,
+  30,
+  "Youth Menu (12 & under)",
+  "Manicures & Pedicures",
+  "A clean shellac finish for fresh, polished nails. Great when you want your hands to feel a little more done.",
+  null
+  ],
+  [
+  "Shellac Pedicure (Youth)",
+  40.0,
+  30,
+  "Youth Menu (12 & under)",
+  "Manicures & Pedicures",
+  "A clean shellac finish for fresh-looking toes. Great when you want a polished toe look with a finished feel.",
+  null
+  ],
+  [
+  "Shellac Polish Change - Hands (Youth)",
+  20.0,
+  25,
+  "Youth Menu (12 & under)",
+  "Polish Change",
+  "Fresh shellac finish, quick reset. A simple hands refresh when it’s time for a new look.",
+  null
+  ],
+  [
+  "Shellac Polish Change - Feet (Youth)",
+  25.0,
+  25,
+  "Youth Menu (12 & under)",
+  "Polish Change",
+  "Fresh shellac finish, easy reset. A simple toes refresh when it’s time for a new look.",
+  null
+  ],
+  [
+  "Brow",
+  15.0,
+  15,
+  "Waxing",
+  "Face",
+  "Clean brows, sharper shape. A quick brow wax to tidy and define your natural brow line.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Brow Waxing & Tinting",
+  30.0,
+  25,
+  "Waxing",
+  "Face",
+  "Shape and shade in one visit. Brow waxing with tinting for a cleaner, more defined brow look.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Upper Lip",
+  10.0,
+  10,
+  "Waxing",
+  "Face",
+  "Quick, clean, and simple. A gentle upper lip wax for a smoother, freshly maintained finish.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Chin",
+  10.0,
+  10,
+  "Waxing",
+  "Face",
+  "Small area, big refresh. A quick chin wax to remove unwanted hair and keep the area looking clean.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Sideburns",
+  10.0,
+  10,
+  "Waxing",
+  "Face",
+  "Clean up the sides with ease. A simple sideburn wax for a smoother, more polished facial finish.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Full Face",
+  40.0,
+  35,
+  "Waxing",
+  "Face",
+  "Fresh face, clean finish. Full face waxing for a smoother, more even-looking facial area.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Neck",
+  15.0,
+  15,
+  "Waxing",
+  "Face",
+  "Tidy neckline, cleaner finish. A neck wax to remove unwanted hair and keep the area looking maintained.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Underarm",
+  15.0,
+  10,
+  "Waxing",
+  "Body",
+  "Smooth underarms, easy reset. A quick underarm wax for a clean, freshly maintained feel.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Half Arms",
+  25.0,
+  25,
+  "Waxing",
+  "Body",
+  "Smooth where it counts. Half arm waxing for a clean, maintained look on the lower or upper arms.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Full Arms",
+  35.0,
+  35,
+  "Waxing",
+  "Body",
+  "Full arm refresh. A complete arm wax for a smoother, cleaner, and more polished look.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Chest",
+  30.0,
+  30,
+  "Waxing",
+  "Body",
+  "Clean chest, fresh finish. Chest waxing for a smoother, well-maintained look.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Full Back — Women",
+  40.0,
+  40,
+  "Waxing",
+  "Body",
+  "Smooth back, clean reset. Full back waxing for a fresh, maintained finish",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Full Back — Men",
+  50.0,
+  45,
+  "Waxing",
+  "Body",
+  "Clean back, sharp reset. Full back waxing for a smoother, well-maintained look.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Half Legs",
+  30.0,
+  25,
+  "Waxing",
+  "Body",
+  "Smooth legs, lighter commitment. Half leg waxing for a clean finish on the upper or lower legs.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Full Legs",
+  50.0,
+  50,
+  "Waxing",
+  "Body",
+  "Full leg smoothness, fully handled. Complete leg waxing for a clean, polished finish.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Toes",
+  10.0,
+  10,
+  "Waxing",
+  "Body",
+  "Tiny detail, cleaner finish. Toe waxing for a neat, maintained look.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Bikini (Women's Only)",
+  25.0,
+  25,
+  "Waxing",
+  "Body",
+  "Clean bikini-line maintenance. Bikini waxing for a tidy, refreshed finish.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Brow Tinting",
+  15.0,
+  15,
+  "Tinting",
+  null,
+  "Soft definition, no extra fuss. Brow tinting helps enhance your natural brows for a fuller, more polished look.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Lash Tinting",
+  20.0,
+  20,
+  "Tinting",
+  null,
+  "Darker-looking lashes, easy refresh. Lash tinting helps enhance your natural lashes for a more defined, low-effort look.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Ombre",
+  15.0,
+  15,
+  "Add-ons",
+  "Finishes & French",
+  "A soft blended finish that fades smoothly from one shade or tone into another.",
+  null
+  ],
+  [
+  "Cat-Eye",
+  15.0,
+  15,
+  "Add-ons",
+  "Finishes & French",
+  "A magnetic finish with a dimensional, light-catching effect.",
+  null
+  ],
+  [
+  "Chrome",
+  15.0,
+  15,
+  "Add-ons",
+  "Finishes & French",
+  "A reflective finish for a bold, polished nail look.",
+  null
+  ],
+  [
+  "French Tips",
+  15.0,
+  25,
+  "Add-ons",
+  "Finishes & French",
+  "Want a clean, timeless detail? Add French tips for a polished finish on regular polish, shellac, or nail enhancement services.",
+  null
+  ],
+  [
+  "Deep French Tips",
+  20.0,
+  30,
+  "Add-ons",
+  "Finishes & French",
+  "A deeper, more dramatic French tip style with a bolder tip design and a more defined finish.",
+  null
+  ],
+  [
+  "Medium Length Add-On",
+  5.0,
+  10,
+  "Add-ons",
+  "Length",
+  "Add this if you want medium length with your nail enhancement service.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Long Length Add-On",
+  10.0,
+  15,
+  "Add-ons",
+  "Length",
+  null,
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Extra Long Length Add-On",
+  15.0,
+  20,
+  "Add-ons",
+  "Length",
+  "Add this if you want extra long length with your nail enhancement service.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Basic Nail Art",
+  15.0,
+  20,
+  "Add-ons",
+  "Nail Art",
+  "Starting at $15. Final price depends on your design and will be confirmed with your technician at the salon. Best for simple accents, dots, lines, or minimal designs.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ],
+  [
+  "Advanced Nail Art - Tier 1",
+  25.0,
+  30,
+  "Add-ons",
+  "Nail Art",
+  "Starting at $25. Final price depends on your design and will be confirmed with your technician at the salon. Best for slightly more detailed nail art.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician"
+  ]
+  ],
+  [
+  "Advanced Nail Art - Tier 2",
+  45.0,
+  45,
+  "Add-ons",
+  "Nail Art",
+  "Starting at $45. Final price depends on your design and will be confirmed with your technician at the salon. Best for detailed designs with multiple elements.",
+  [
+  "Master Nail Artist"
+  ]
+  ],
+  [
+  "Advanced Nail Art - Tier 3",
+  60.0,
+  75,
+  "Add-ons",
+  "Nail Art",
+  "Starting at $60. Final price depends on your design and will be confirmed with your technician at the salon. Best for detailed or time-intensive nail art.",
+  [
+  "Master Nail Artist"
+  ]
+  ],
+  [
+  "Deluxe Spa Upgrade",
+  20.0,
+  15,
+  "Add-ons",
+  "Spa & Care",
+  "Add our 5-step spa upgrade with aromatic soak, mineral salt, sugar scrub, mud mask, and massage butter for a softer, more refreshed finish.",
+  null
+  ],
+  [
+  "Extra Massage — 10 min",
+  15.0,
+  10,
+  "Add-ons",
+  "Spa & Care",
+  "A quick massage extension for a little extra relaxation during your service.",
+  null
+  ],
+  [
+  "Extra Massage — 20 min",
+  30.0,
+  20,
+  "Add-ons",
+  "Spa & Care",
+  "More time to unwind with an extended massage added to your appointment.",
+  null
+  ],
+  [
+  "Extra Massage — 30 min",
+  45.0,
+  30,
+  "Add-ons",
+  "Spa & Care",
+  "The full extra-relaxation add-on for clients who want a longer, more pampered service.",
+  null
+  ],
+  [
+  "Paraffin Add-On",
+  15.0,
+  10,
+  "Add-ons",
+  "Spa & Care",
+  "A warm paraffin treatment for softer-feeling hands or feet.",
+  null
+  ],
+  [
+  "Cuticle Cleaning",
+  10.0,
+  10,
+  "Add-ons",
+  "Spa & Care",
+  "Select this add-on if you have overgrown cuticles, dry skin, or buildup around your nails and would like a detailed cuticle cleanup for a cleaner finish.",
+  null
+  ],
+  [
+  "Shellac Removal — With Service",
+  5.0,
+  10,
+  "Add-ons",
+  "Removal",
+  "Add this if you need shellac removed before your service.",
+  null
+  ],
+  [
+  "Bio-Gel / Acrylic / Gel-X Removal — With Service",
+  15.0,
+  25,
+  "Add-ons",
+  "Removal",
+  "Add this if Gel-X, Bio Gel, or Acrylic needs removal.",
+  [
+  "Master Nail Artist",
+  "Senior Nail Technician",
+  "Nail Technician"
+  ]
+  ]
+  ];
+
+const MINH_EMAIL = 'naildemo@bimblyai.com';
+const MINH_SHOP = {
+  name: 'Minh Nail Bar',
+  owner_name: 'Linh Tran',
+  email: MINH_EMAIL,
+  billing_email: MINH_EMAIL,
+  phone: '+14165550155', // fictional 555-01xx; the real salon's number is not used
+  address: '28 Finch Avenue West, Unit 106, North York, Ontario',
+  city: 'Toronto',
+  province: 'ON',
+  business_type: 'Nail Salon',
+  plan: 'pro',
+  is_active: true,
+  subscription_status: 'active',
+  timezone: TZ,
+  supported_languages: ['en'],
+  ai_name: 'Lily',
+  queue_enabled: true,
+  deposit_enabled: false, // the real salon books deposit-free
+  booking_slug: 'minh-nail-bar',
+  business_hours: { // from their Fresha page
+    monday:    { open: '10:00', close: '20:00', closed: false },
+    tuesday:   { open: '10:00', close: '20:00', closed: false },
+    wednesday: { open: '10:00', close: '20:00', closed: false },
+    thursday:  { open: '10:00', close: '20:00', closed: false },
+    friday:    { open: '10:00', close: '20:00', closed: false },
+    saturday:  { open: '10:00', close: '19:00', closed: false },
+    sunday:    { open: '10:00', close: '18:00', closed: false },
+  },
+};
+// Made-up names (not the salon's real staff), six levels of experience
+const MINH_TEAM = [
+  { name: 'Linh Tran',   role: 'Master Nail Artist',     calendarId: '' },
+  { name: 'Hannah Park', role: 'Senior Nail Technician', calendarId: '' },
+  { name: 'Sofia Reyes', role: 'Senior Nail Technician', calendarId: '' },
+  { name: 'Kim Nguyen',  role: 'Nail Technician',        calendarId: '' },
+  { name: 'Maya Chen',   role: 'Nail Technician',        calendarId: '' },
+  { name: 'Jess Wong',   role: 'Junior Nail Technician', calendarId: '' },
+];
+const MINH_SERVICES = MINH_SERVICES_RAW.map(([name, price, duration_minutes, category, subcategory, description, staff_roles], i) => ({
+  name, price, duration_minutes, category, subcategory, description, sort_order: i + 1, is_active: true, staff_roles,
+}));
+// What each level usually books (add-ons and free repairs are left out of the sample book)
+const minhWeights = role => MINH_SERVICES
+  .filter(s => s.category !== 'Add-ons' && s.price > 0 && (!s.staff_roles || s.staff_roles.includes(role)))
+  .filter(s => s.name !== 'Full Back — Men')
+  .map(s => {
+    let w = { 'Manicures & Pedicures': 4, 'Nail Enhancements': 4, 'Youth Menu (12 & under)': 1, 'Waxing': 1, 'Tinting': 1, 'Removals & Repairs': 1 }[s.category] || 1;
+    if (role === 'Junior Nail Technician' && /Polish Change|Classic/.test(s.name)) w += 3;
+    if (role === 'Master Nail Artist' && s.category === 'Nail Enhancements') w += 4;
+    return [s.name, w];
+  });
+const MINH_BY_ROLE = Object.fromEntries([...new Set(MINH_TEAM.map(m => m.role))].map(r => [r, minhWeights(r)]));
+const MINH_FIRST = ['Sarah', 'Grace', 'Emily', 'Jasmine', 'Olivia', 'Chloe', 'Mia', 'Ava', 'Hannah', 'Natalie', 'Vanessa', 'Rachel', 'Priya', 'Aisha', 'Mei', 'Yuna', 'Anika', 'Leila', 'Tina', 'Amanda', 'Nicole', 'Stephanie', 'Kayla', 'Bianca', 'Daniela', 'Fatima', 'Sana', 'Julia', 'Lauren', 'Michelle', 'Diana', 'Ivy', 'Zara', 'Noor', 'Kelly'];
+const MINH_LAST = ['Kim', 'Lee', 'Park', 'Nguyen', 'Tran', 'Chen', 'Wong', 'Patel', 'Singh', 'Ali', 'Khan', 'Garcia', 'Lopez', 'Rossi', 'Smith', 'Brown', 'Wilson', 'Martin', 'Tremblay', 'Ahmed', 'Hosseini', 'Rahimi', 'Lam', 'Cheng', 'Costa'];
+
 const PROFILES = {
   framar: {
     shop: FRAMAR_SHOP, team: FRAMAR_TEAM, services: FRAMAR_SERVICES, byRole: FRAMAR_BY_ROLE,
@@ -237,6 +1191,29 @@ const PROFILES = {
       weekdays: FADE_LUNCH.weekdays, start_time: '13:00:00', end_time: '13:30:00', team_member: null, note: 'Lunch',
     }],
   },
+  'minh-nail-bar': {
+    shop: MINH_SHOP, team: MINH_TEAM, services: MINH_SERVICES, byRole: MINH_BY_ROLE,
+    first: MINH_FIRST, last: MINH_LAST, male: [],
+    serviceFor: member => weighted(MINH_BY_ROLE[member.role]),
+    density: 0.5, clientCount: 99,
+    regulars: [
+      ['Sarah Kim', 'Short almond shape, neutral colours. Usually books with Hannah.', ['Regular', 'VIP']],
+      ['Grace Lee', 'Gel-X every three weeks. Likes chrome finishes.', ['Regular']],
+      ['Priya Patel', 'Sensitive skin: no cuticle nippers, gentle file only.', ['Regular']],
+    ],
+    notes: ['Short almond shape', 'Bringing an inspo photo', 'Removing a set from another salon', 'Wedding on Saturday', 'Prefers neutral colours'],
+    walkIn: () => {
+      const service = weighted([['Regular Polish Change - Hands', 3], ['Classic Manicure', 3], ['Shellac Polish Change - Hands', 2], ['Brow', 1]]);
+      const member = pick(MINH_TEAM.filter(m => /^(Nail Technician|Junior Nail Technician)$/.test(m.role) && !(service === 'Brow' && m.role.startsWith('Junior'))));
+      return { member, service };
+    },
+    blockNote: 'Team training',
+    blocks: id => {
+      let mon = DateTime.now().setZone(TZ).plus({ days: 1 });
+      while (mon.weekday !== 1) mon = mon.plus({ days: 1 });
+      return [{ business_id: id, repeat: 'none', start_date: mon.toISODate(), end_date: mon.toISODate(), weekdays: [], start_time: '10:00:00', end_time: '11:00:00', team_member: null, note: 'Team training' }];
+    },
+  },
 };
 const SHOP_KEY = value('--shop') || 'framar';
 const P = PROFILES[SHOP_KEY];
@@ -269,7 +1246,7 @@ function makeClients() {
     const area = i % 3 === 0 ? '416' : '905';
     const phone = `+1${area}55501${String(i).padStart(2, '0')}`; // fictional 555-01xx range
     const isMale = P.male.includes(name.split(' ')[0]);
-    clients.push({ name, phone, isMale, weight: (P.regulars || [])[i] ? 4 : 1 + Math.floor(rand() * 4) });
+    clients.push({ name, phone, isMale, weight: (P.regulars || [])[i] ? 2 : 1 + Math.floor(rand() * 4) });
   }
   return clients;
 }
