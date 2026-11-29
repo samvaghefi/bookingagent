@@ -39,6 +39,8 @@ const session = require('express-session');
 const dashboardRoutes = require('./dashboardRoutes');
 const authRoutes = require('./authRoutes');
 const intelRoutes = require('./intelRoutes');
+const adminRoutes = require('./adminRoutes');
+const { recordCall } = require('./callLog');
 const queueService = require('./queueService');
 const bookingPageRoutes = require('./bookingPageRoutes');
 const logoRoutes = require('./logoRoutes');
@@ -333,6 +335,7 @@ app.use(exportRoutes);
 app.use(calendarRoutes);
 app.use(dashboardRoutes);
 app.use(intelRoutes);
+app.use(adminRoutes);
 
 // ── Dashboard SPA ─────────────────────────────────────────────────────────────
 // Serve dashboard static files (JS, CSS) under /dashboard/
@@ -529,6 +532,8 @@ app.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => {
       const callId = message.call?.id;
 
       const business = await findBusiness(phoneNumber, assistantId);
+      // Every call goes into call_log with its Vapi cost (admin console). Never throws.
+      await recordCall(message, business && business.id);
       if (!business) {
         console.log('⚠️  Business not found for phone:', phoneNumber);
         return res.status(200).json({ success: false, message: 'Business not found' });

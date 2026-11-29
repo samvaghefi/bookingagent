@@ -1,0 +1,251 @@
+'use strict';
+
+/**
+ * adminStats — the numbers behind the admin console: per shop and in total, for a period.
+ *
+ *   revenue  what Stripe actually charged the shop in the period (paid invoices)
+ *   costs    Vapi (exact, per call from call_log) + Twilio call minutes + texts
+ *            (Twilio's own price per message) + the shop's phone number + Stripe fees
+ *   profit   revenue − costs
+ *   MRR      the plan price for shops with a live paid subscription
+ *
+ * Money is shown in CAD (plans are sold in CAD); USD costs use USD_TO_CAD.
+ * buildReport() is pure (tested); loadReport() fetches everything and calls it.
+ */
+
+const { DateTime } = require('luxon');
+const { PLAN_INFO } = require('../dashboard/plans');
+const { phoneKey } = require('./clientService');
+const { isLockedAccount } = require('./lockedAccounts');
+
+const TZ = 'America/Toronto';
+
+// Unit costs not reported per call/message (USD unless noted). Checked against the
+// Twilio account's usage records on 2026-11-29.
+const RATES = {
+  usdToCad: Number(process.env.USD_TO_CAD) || 1.38,
+  twilioVoicePerMinUsd: 0.0045,   // inbound local minutes incl. media stream
+  smsFallbackUsd: 0.013,          // per segment incl. carrier fee, when Twilio has no price yet
+  numberMonthlyUsd: 1.15,         // CA local number
+  stripePct: 0.029,               // Stripe card fee (CAD charges)
+  stripeFixedCad: 0.30,
+};
+
+const PERIODS = {
+  this_month: 'This month',
+  last_month: 'Last month',
+  last_30: 'Last 30 days',
+  last_90: 'Last 90 days',
+  all: 'All time',
+};
+
+// period key → { key, label, from, to } (ISO, shop time zone Toronto)
+function resolvePeriod(key, now = DateTime.now().setZone(TZ)) {
+  const k = PERIODS[key] ? key : 'this_month';
+  let from;
+  let to = now;
+  if (k === 'this_month') from = now.startOf('month');
+  else if (k === 'last_month') { from = now.minus({ months: 1 }).startOf('month'); to = from.endOf('month'); }
+  else if (k === 'last_30') from = now.minus({ days: 30 }).startOf('day');
+  else if (k === 'last_90') from = now.minus({ days: 90 }).startOf('day');
+  else from = DateTime.fromISO('2026-01-01', { zone: TZ });
+  return { key: k, label: PERIODS[k], from: from.toISO(), to: to.toISO() };
+}
+
+// Where a booking came from
+function bookingChannel(b) {
+  if (b.source === 'online') return 'online';
+  if (b.source === 'manual') return 'shop';
+  if (b.source === 'walk_in') return 'walk_in';
+  return 'ai_call'; // 'voice', or older phone bookings saved without a source
+}
+const FROM_BIMBLY = new Set(['ai_call', 'online']);
+
+function shopKind(biz) {
+  if (isLockedAccount(biz.email)) return 'demo';
+  if (biz.admin_exclude) return 'test';
+  if (!biz.is_active || biz.subscription_status === 'pending') return 'unfinished';
+  return 'customer';
+}
+
+function statusLabel(biz) {
+  const kind = shopKind(biz);
+  if (kind === 'demo') return 'Demo';
+  if (kind === 'unfinished') return 'Signup not finished';
+  const s = biz.subscription_status || 'inactive';
+  if (s === 'trial' || s === 'trialing') {
+    return biz.trial_ends_at ? `Trial until ${DateTime.fromISO(new Date(biz.trial_ends_at).toISOString()).setZone(TZ).toFormat('LLL d')}` : 'Trial';
+  }
+  return s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ');
+}
+
+const round2 = n => Math.round(n * 100) / 100;
+const inRange = (iso, from, to) => !!iso && iso >= from && iso <= to;
+
+/**
+ * businesses: rows from businesses
+ * calls:      call_log rows (any dates; filtered to the period here)
+ * bookings:   ALL bookings (id, business_id, source, vapi_call_id, customer_phone, customer_name, status, created_at)
+ * clientCounts: { businessId: number }
+ * sms:        { businessId: { count, costUsd } } for the period
+ * paid:       { businessId: { grossCad, invoices } } for the period
+ */
+function buildReport({ businesses, calls, bookings, clientCounts = {}, sms = {}, paid = {}, period, rates = RATES, now = new Date() }) {
+  const fx = rates.usdToCad;
+  const from = new Date(period.from).toISOString();
+  const to = new Date(Math.min(new Date(period.to).getTime(), now.getTime())).toISOString();
+
+  const callsBy = {};
+  for (const c of calls || []) {
+    if (!c.business_id || !inRange(new Date(c.started_at).toISOString(), from, to)) continue;
+    (callsBy[c.business_id] = callsBy[c.business_id] || []).push(c);
+  }
+  const bookingsBy = {};
+  for (const b of bookings || []) {
+    if (b.status === 'cancelled') continue;
+    (bookingsBy[b.business_id] = bookingsBy[b.business_id] || []).push(b);
+  }
+
+  let rawMinutes = 0;   // across every shop, unrounded, for cost per minute
+  let rawCallCost = 0;
+  let rawCalls = 0;
+  let rawTexts = 0;
+  let rawTextCost = 0;
+  const shops = (businesses || []).map(biz => {
+    const kind = shopKind(biz);
+    const myCalls = callsBy[biz.id] || [];
+    const minutes = myCalls.reduce((t, c) => t + Number(c.duration_seconds || 0) / 60, 0);
+    const vapiUsd = myCalls.reduce((t, c) => t + Number(c.vapi_cost_usd || 0), 0);
+
+    const all = (bookingsBy[biz.id] || []).slice().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    const inPeriod = all.filter(b => inRange(new Date(b.created_at).toISOString(), from, to));
+    const channels = { ai_call: 0, online: 0, shop: 0, walk_in: 0 };
+    for (const b of inPeriod) channels[bookingChannel(b)] += 1;
+    const bookedCallIds = new Set(all.map(b => b.vapi_call_id).filter(Boolean));
+    const callsThatBooked = myCalls.filter(c => bookedCallIds.has(c.call_id)).length;
+
+    // A customer "came from Bimbly" if their first booking at this shop was an AI call or online
+    const firstByCustomer = new Map();
+    for (const b of all) {
+      const key = phoneKey(b.customer_phone) || `name:${String(b.customer_name || '').trim().toLowerCase()}`;
+      if (key === 'name:' || firstByCustomer.has(key)) continue;
+      firstByCustomer.set(key, b);
+    }
+    let newFromBimbly = 0;
+    let allTimeFromBimbly = 0;
+    for (const first of firstByCustomer.values()) {
+      if (!FROM_BIMBLY.has(bookingChannel(first))) continue;
+      allTimeFromBimbly += 1;
+      if (inRange(new Date(first.created_at).toISOString(), from, to)) newFromBimbly += 1;
+    }
+
+    // Phone number: billed monthly while the shop has one (only the days it existed in the period)
+    const start = Math.max(new Date(from).getTime(), new Date(biz.created_at || from).getTime());
+    const days = Math.max(0, (new Date(to).getTime() - start) / 86400000);
+    const numberCad = biz.twilio_phone ? rates.numberMonthlyUsd * fx * (days / 30.44) : 0;
+
+    const p = paid[biz.id] || { grossCad: 0, invoices: 0 };
+    const stripeFees = p.invoices ? p.grossCad * rates.stripePct + p.invoices * rates.stripeFixedCad : 0;
+    const s = sms[biz.id] || { count: 0, costUsd: 0 };
+
+    const costs = {
+      vapi: vapiUsd * fx,
+      callMinutes: minutes * rates.twilioVoicePerMinUsd * fx,
+      texts: s.costUsd * fx,
+      phoneNumber: numberCad,
+      stripeFees,
+    };
+    const totalCost = Object.values(costs).reduce((t, v) => t + v, 0);
+    rawMinutes += minutes;
+    rawCallCost += costs.vapi + costs.callMinutes;
+    rawCalls += myCalls.length;
+    rawTexts += s.count;
+    rawTextCost += costs.texts;
+    const plan = PLAN_INFO[biz.plan] || PLAN_INFO.solo;
+    const paying = !!biz.stripe_subscription_id && ['active', 'past_due'].includes(biz.subscription_status);
+
+    return {
+      id: biz.id,
+      name: biz.name,
+      email: biz.email,
+      kind,
+      status: statusLabel(biz),
+      plan: plan.name,
+      planPrice: plan.price,
+      mrr: paying ? plan.price : 0,
+      excluded: kind !== 'customer',
+      adminExclude: !!biz.admin_exclude,
+      signedUp: biz.created_at,
+      calls: myCalls.length,
+      minutes: round2(minutes),
+      avgCallMinutes: myCalls.length ? round2(minutes / myCalls.length) : 0,
+      callsThatBooked,
+      texts: s.count,
+      bookings: channels,
+      totalBookings: inPeriod.length,
+      newCustomersFromBimbly: newFromBimbly,
+      allTimeCustomersFromBimbly: allTimeFromBimbly,
+      totalClients: clientCounts[biz.id] || 0,
+      revenue: round2(p.grossCad),
+      costs: Object.fromEntries(Object.entries(costs).map(([k, v]) => [k, round2(v)])),
+      totalCost: round2(totalCost),
+      profit: round2(p.grossCad - totalCost),
+      costPerCall: myCalls.length ? round2((costs.vapi + costs.callMinutes) / myCalls.length) : 0,
+    };
+  });
+
+  const order = { customer: 0, unfinished: 1, test: 2, demo: 3 };
+  shops.sort((a, b) => order[a.kind] - order[b.kind] || b.revenue - a.revenue || b.calls - a.calls || a.name.localeCompare(b.name));
+
+  const sum = (list, f) => round2(list.reduce((t, s) => t + f(s), 0));
+  const counted = shops.filter(s => !s.excluded);
+  const excluded = shops.filter(s => s.excluded);
+
+  // Calls and bookings per day (counted shops only)
+  const countedIds = new Set(counted.map(s => s.id));
+  const daily = {};
+  const dayOf = iso => DateTime.fromISO(new Date(iso).toISOString()).setZone(TZ).toISODate();
+  for (const [bid, list] of Object.entries(callsBy)) {
+    if (!countedIds.has(bid)) continue;
+    for (const c of list) { const d = dayOf(c.started_at); (daily[d] = daily[d] || { calls: 0, ai_call: 0, online: 0, shop: 0, walk_in: 0 }).calls += 1; }
+  }
+  for (const [bid, list] of Object.entries(bookingsBy)) {
+    if (!countedIds.has(bid)) continue;
+    for (const b of list) {
+      if (!inRange(new Date(b.created_at).toISOString(), from, to)) continue;
+      const d = dayOf(b.created_at);
+      (daily[d] = daily[d] || { calls: 0, ai_call: 0, online: 0, shop: 0, walk_in: 0 })[bookingChannel(b)] += 1;
+    }
+  }
+
+  return {
+    period: { ...period, to },
+    generatedAt: now.toISOString(),
+    rates,
+    totals: {
+      shops: counted.length,
+      payingShops: counted.filter(s => s.mrr > 0).length,
+      trialShops: counted.filter(s => /^Trial/.test(s.status)).length,
+      mrr: sum(counted, s => s.mrr),
+      revenue: sum(counted, s => s.revenue),
+      costs: sum(counted, s => s.totalCost),
+      profit: sum(counted, s => s.profit),
+      calls: counted.reduce((t, s) => t + s.calls, 0),
+      minutes: sum(counted, s => s.minutes),
+      texts: counted.reduce((t, s) => t + s.texts, 0),
+      bookings: ['ai_call', 'online', 'shop', 'walk_in'].reduce((o, k) => ({ ...o, [k]: counted.reduce((t, s) => t + s.bookings[k], 0) }), {}),
+      newCustomersFromBimbly: counted.reduce((t, s) => t + s.newCustomersFromBimbly, 0),
+      excludedShops: excluded.length,
+      excludedCosts: sum(excluded, s => s.totalCost),
+      // Across every shop (demo calls cost the same), for the pricing calculator
+      costPerMinute: rawMinutes ? Math.round(rawCallCost / rawMinutes * 1000) / 1000 : null,
+      avgCallMinutes: rawCalls ? round2(rawMinutes / rawCalls) : null,
+      costPerText: rawTexts ? Math.round(rawTextCost / rawTexts * 1000) / 1000 : null,
+    },
+    daily: Object.entries(daily).sort(([a], [b]) => a.localeCompare(b)).map(([date, v]) => ({ date, ...v })),
+    shops,
+    plans: Object.fromEntries(Object.entries(PLAN_INFO).map(([k, v]) => [k, { name: v.name, price: v.price }])),
+  };
+}
+
+module.exports = { buildReport, resolvePeriod, bookingChannel, shopKind, RATES, PERIODS, TZ };

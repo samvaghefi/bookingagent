@@ -178,6 +178,14 @@ SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_
 - Dashboard: VIEWER/isStaff() set in App from viewer; waits for /api/business before rendering. Staff see Bookings, Walk-ins, Clients only (other hashes open Bookings); no Added by picker, no deposit charge/waive, clients view only (no add/edit/delete), Walk-ins: Served and No-show (no Notify/Remove, no settings links)
 - Not built: a log of which team member changed what (only booked_by on new bookings)
 
+## Admin console (/admin, for the Bimbly owner)
+- Sign in at /admin/login (dashboard.bimblyai.com/admin). Accounts in admin_accounts (bcrypt), separate from shop sign-ins; create or change with node scripts/create-admin.js --email <e> --password '<pw>' (a new password signs that admin out). Session: httpOnly cookie bimbly_admin, Path=/admin, SameSite=Strict, 12h, JWT { purpose: 'admin', adminId, pwv }. Rate limits: POST /admin/login 10/15m, /admin 120/15m. The older /admin/* endpoints in index.js still use x-admin-key
+- server/adminRoutes.js (routes), adminPage.js (HTML + inline JS: Overview, Shops, Pricing calculator), adminData.js (loads data; Twilio texts per shop number with Twilio's price, Stripe paid invoices; both cached 10 min; failures become warnings), adminStats.js (pure buildReport(), tested)
+- call_log table (scripts/migrations/add-admin-console.sql): one row per AI call with Vapi's exact cost. Written by the end-of-call-report webhook (callLog.recordCall) and by callLog.syncFromVapi() (on console load, every 5 min at most). Vapi's plan keeps only 14 days of call history, so call_log is the long-term record; it starts 2026-11-27
+- Shop kinds: demo (lockedAccounts emails), test (businesses.admin_exclude, toggled in the console), unfinished signup (pending / not active), customer. Only customers count in the totals; the others are listed and their costs shown separately
+- Booking channel: source online → online, manual → shop, walk_in → walk-in, anything else → AI call. "From Bimbly" customers = first booking at that shop by AI call or online (matched by phoneKey, else name)
+- Unit costs in adminStats RATES (USD_TO_CAD env, default 1.38; Twilio minutes 0.0045 USD; number 1.15 USD/mo; Stripe 2.9% + C$0.30)
+
 ## Dashboard SPA
 - Served at GET /dashboard → dashboard/index.html
 - Static assets at /dashboard/style.css and /dashboard/app.jsx; API_BASE is window.location.origin (same server)
