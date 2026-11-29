@@ -155,6 +155,17 @@ describe('helpers', () => {
     expect(serviceDuration(services, 'fade')).toBe(45);
     expect(serviceDuration(services, 'Massage')).toBe(30);
   });
+  test('serviceDuration: a bundle name with " + " counts once, not as its parts', () => {
+    const menu = [
+      { name: 'Shellac Manicure + Shellac Pedicure', duration_minutes: 75 },
+      { name: 'Shellac Manicure', duration_minutes: 45 },
+      { name: 'Shellac Pedicure', duration_minutes: 50 },
+      { name: 'Brows', duration_minutes: 15 },
+    ];
+    expect(serviceDuration(menu, 'Shellac Manicure + Shellac Pedicure')).toBe(75);
+    expect(serviceDuration(menu, 'Shellac Manicure + Shellac Pedicure + Brows')).toBe(90);
+    expect(serviceDuration(menu, 'Shellac Pedicure + Brows')).toBe(65);
+  });
   test('findMember matches full or first names, ignores "anyone"', () => {
     const members = [{ name: 'Jordan Lee' }, { name: 'Sam Vale' }];
     expect(findMember(members, 'jordan lee').name).toBe('Jordan Lee');

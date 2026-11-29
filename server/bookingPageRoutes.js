@@ -195,7 +195,7 @@ router.post('/api/book/:businessId', async (req, res) => {
       customer_name:    customerName,
       customer_phone:   customerPhone,
       customer_email:   customerEmail || null,
-      service_ids:      splitServiceNames(service),
+      service_ids:      splitServiceNames(service, await availability.loadServiceNames(business.id)),
       appointment_date: appointmentDate,
       appointment_time: appointmentTime + ':00',  // HH:MM → HH:MM:SS
       special_requests: specialRequests || null,

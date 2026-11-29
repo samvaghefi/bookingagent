@@ -248,7 +248,7 @@ async function saveBooking(business, bookingData, vapiCallId, depositStatus = 'n
     business_id: business.id,
     customer_name: bookingData.name,
     customer_phone: bookingData.customerPhone,
-    service_ids: splitServiceNames(bookingData.service),
+    service_ids: splitServiceNames(bookingData.service, await require('./availabilityService').loadServiceNames(business.id)),
     appointment_date: convertToISODate(bookingData.date),
     appointment_time: convertTo24HourTime(bookingData.time),
     special_requests: bookingData.specialRequests,

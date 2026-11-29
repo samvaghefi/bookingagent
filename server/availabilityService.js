@@ -112,7 +112,7 @@ function findService(services, name) {
 
 // Several services ("A + B", or an array) add up.
 function serviceDuration(services, serviceName) {
-  const names = splitServiceNames(serviceName);
+  const names = splitServiceNames(serviceName, (services || []).map(s => s.name));
   if (!names.length) return DEFAULT_DURATION;
   return names.reduce((total, name) => {
     const hit = findService(services, name);
@@ -129,7 +129,7 @@ function serviceDuration(services, serviceName) {
  * matches nobody on the team is ignored, so a typo never blocks all bookings.
  */
 function eligibleMembers(services, serviceName, members) {
-  const names = splitServiceNames(serviceName);
+  const names = splitServiceNames(serviceName, (services || []).map(s => s.name));
   if (!names.length || !(members || []).length) return null;
   let allowed = null;
   for (const name of names) {
@@ -336,6 +336,19 @@ async function loadServices(business) {
     .eq('business_id', business.id);
   if (error) throw error;
   return (data || []).filter(s => s.name && s.is_active !== false);
+}
+
+// The shop's service names, so a name with " + " in it isn't split into two.
+// Never throws: on any error it returns [], and names split on every " + " as before.
+async function loadServiceNames(businessId) {
+  try {
+    const { data, error } = await supabase.from('services').select('name').eq('business_id', businessId);
+    if (error) throw error;
+    return (data || []).map(s => s && s.name).filter(Boolean);
+  } catch (err) {
+    console.error('loadServiceNames failed, splitting on every " + ":', err.message);
+    return [];
+  }
 }
 
 // ── Loader: everything needed for a date range, fetched once ──────────────────
@@ -549,7 +562,7 @@ async function checkEdit(business, bookingId, { date, time, duration, service, t
 module.exports = {
   // pure
   computeDay, memberConflict, blocksForDate, intervalsForDate, parseTime, parseDate, toHHMM, spokenTime, spokenDate,
-  loadServices, serviceDuration, eligibleMembers, findService, findMember, normalizeMembers, describeRanges, DAY_KEYS, DEFAULT_TZ, DEFAULT_DAY_HOURS,
+  loadServices, loadServiceNames, serviceDuration, eligibleMembers, findService, findMember, normalizeMembers, describeRanges, DAY_KEYS, DEFAULT_TZ, DEFAULT_DAY_HOURS,
   // data
   loadContext, dayInputs, getDayAvailability, checkSlot, findAlternatives, assignOptions, checkEdit,
 };

@@ -1337,7 +1337,8 @@ router.put('/api/bookings/:id', async (req, res) => {
   const duration = parseInt(b.durationMinutes, 10);
   const teamMember = str(b.teamMember);
   const notes = str(b.notes);
-  const services = [...new Set(splitServiceNames(Array.isArray(b.services) ? b.services : []).map(x => x.slice(0, 100)))];
+  const menuNames = await availability.loadServiceNames(req.business.id);
+  const services = [...new Set(splitServiceNames(Array.isArray(b.services) ? b.services : [], menuNames).map(x => x.slice(0, 100)))];
 
   if (!services.length) return res.status(400).json({ error: 'Pick at least one service.' });
   if (services.length > 10) return res.status(400).json({ error: 'A booking can have up to 10 services.' });

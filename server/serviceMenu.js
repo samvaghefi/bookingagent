@@ -85,12 +85,24 @@ function buildMenu(services) {
 
 // "Women's Cut & Finish – Stylist + Permanent Colour – Regrowth" → both names.
 // Several services in one visit are joined with " + " (booking page and voice AI).
-function splitServiceNames(service) {
+// A shop's own name can contain " + " too ("Shellac Manicure + Shellac Pedicure"), so
+// pass the menu's names as knownNames: the longest run of pieces that is a menu name
+// stays whole, and only the rest is split. Without knownNames every " + " splits.
+function splitServiceNames(service, knownNames) {
   const list = Array.isArray(service) ? service : [service];
-  return list
-    .flatMap(s => String(s == null ? '' : s).split(/\s+\+\s+/))
-    .map(s => s.trim())
-    .filter(Boolean);
+  const known = new Set((knownNames || []).map(norm).filter(n => / \+ /.test(n)));
+  return list.flatMap(s => {
+    const parts = String(s == null ? '' : s).split(/\s+\+\s+/).map(p => p.trim());
+    if (!known.size || parts.length < 2) return parts;
+    const out = [];
+    for (let i = 0; i < parts.length;) {
+      let j = parts.length;
+      while (j > i + 1 && !known.has(norm(parts.slice(i, j).join(' + ')))) j--;
+      out.push(parts.slice(i, j).join(' + '));
+      i = j;
+    }
+    return out;
+  }).filter(Boolean);
 }
 
 // ["Stylist", " stylist ", ""] → ["Stylist"]; empty → null (= everyone)

@@ -40,3 +40,20 @@ test('splitServiceNames: " + " joins several services', () => {
   expect(splitServiceNames('Hi/Low+lights')).toEqual(['Hi/Low+lights']);
   expect(splitServiceNames(null)).toEqual([]);
 });
+
+test('splitServiceNames: a menu name with " + " in it stays whole', () => {
+  const menu = ['Shellac Manicure + Shellac Pedicure', 'Shellac Manicure', 'Gel Polish', 'Brows'];
+  // the bundle alone
+  expect(splitServiceNames('Shellac Manicure + Shellac Pedicure', menu)).toEqual(['Shellac Manicure + Shellac Pedicure']);
+  // bundle joined with other services, either side
+  expect(splitServiceNames('Brows + Shellac Manicure + Shellac Pedicure + Gel Polish', menu))
+    .toEqual(['Brows', 'Shellac Manicure + Shellac Pedicure', 'Gel Polish']);
+  // case / spacing differences still match
+  expect(splitServiceNames('shellac manicure  +  shellac pedicure', menu)).toEqual(['shellac manicure + shellac pedicure']);
+  // arrays (dashboard edit) keep a bundle whole
+  expect(splitServiceNames(['Shellac Manicure + Shellac Pedicure', 'Brows'], menu)).toEqual(['Shellac Manicure + Shellac Pedicure', 'Brows']);
+  // no bundle on the menu → normal split
+  expect(splitServiceNames('Shellac Manicure + Gel Polish', menu)).toEqual(['Shellac Manicure', 'Gel Polish']);
+  // empty menu → old behaviour
+  expect(splitServiceNames('Shellac Manicure + Shellac Pedicure', [])).toEqual(['Shellac Manicure', 'Shellac Pedicure']);
+});
