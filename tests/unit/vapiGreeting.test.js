@@ -51,3 +51,22 @@ test('long shop names keep the assistant name within Vapi\'s 40-character limit'
   const { vapi } = load();
   expect(vapi.greetingFor({ name: 'A Very Long Shop Name For Testing Purposes Inc' })).toContain('A Very Long Shop Name For Testing Purposes Inc');
 });
+
+// Vapi's default output cap (250 tokens) cut bookAppointment off mid-arguments, so it
+// arrived as {}. New and synced assistants get room for a spoken line plus the full call.
+test('new and synced assistants get a model output cap big enough for bookAppointment', async () => {
+  const { axios, vapi } = load();
+  await vapi.createVapiAssistant(NAIL);
+  const created = axios.post.mock.calls.find(c => c[0].endsWith('/assistant'))[1];
+  expect(created.model.maxTokens).toBe(vapi.MODEL_MAX_TOKENS);
+  expect(vapi.MODEL_MAX_TOKENS).toBeGreaterThanOrEqual(1000);
+  await vapi.rebuildAndPatchVapiPrompt(NAIL, []);
+  const [, patched] = axios.patch.mock.calls[0];
+  expect(patched.model.maxTokens).toBe(vapi.MODEL_MAX_TOKENS);
+});
+
+test('a higher cap already set on an assistant is kept', async () => {
+  const { vapi } = load();
+  expect((await vapi.withCallTools({ maxTokens: 4000, toolIds: [] })).maxTokens).toBe(4000);
+  expect((await vapi.withCallTools({ maxTokens: 250, toolIds: [] })).maxTokens).toBe(vapi.MODEL_MAX_TOKENS);
+});

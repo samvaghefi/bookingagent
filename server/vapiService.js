@@ -174,10 +174,20 @@ const ensureBookingTool = () => ensureTool(BOOKING_TOOL);
 // Model config with the call tools attached: checkAvailability, lookupService,
 // saveCallerDetails and the code-made bookAppointment (replacing the old one).
 // Keeps any other tools the assistant has.
+// Output token cap for the voice model. Vapi's default (250) is too small: a short spoken
+// line plus a filled-in bookAppointment is ~260 tokens, so the tool call was cut off and
+// Vapi sent it as {} (75 of 80 bookAppointment calls, 2026-11-27). A cap, not a target:
+// spoken replies stay as short as the prompt asks.
+const MODEL_MAX_TOKENS = 1000;
+
 async function withCallTools(model) {
   const wanted = [await ensureAvailabilityTool(), await ensureServiceTool(), await ensureCallerTool(), await ensureBookingTool()];
   const current = (Array.isArray(model && model.toolIds) ? model.toolIds : []).filter(id => id !== LEGACY_BOOKING_TOOL_ID);
-  return { ...(model || {}), toolIds: [...current, ...wanted.filter(id => !current.includes(id))] };
+  return {
+    ...(model || {}),
+    maxTokens: Math.max(Number(model && model.maxTokens) || 0, MODEL_MAX_TOKENS),
+    toolIds: [...current, ...wanted.filter(id => !current.includes(id))],
+  };
 }
 
 // Vapi fills this in on every call with the current date/time in the shop's time zone
@@ -419,4 +429,4 @@ async function syncToolDefinitions() {
   console.log('Vapi tool definitions updated');
 }
 
-module.exports = { webhookServer, createVapiAssistant, deleteVapiAssistant, buildSystemPrompt, rebuildAndPatchVapiPrompt, ensureAvailabilityTool, ensureServiceTool, syncToolDefinitions, attachPhoneNumber, greetingFor, AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL, LEGACY_BOOKING_TOOL_ID };
+module.exports = { MODEL_MAX_TOKENS, withCallTools, webhookServer, createVapiAssistant, deleteVapiAssistant, buildSystemPrompt, rebuildAndPatchVapiPrompt, ensureAvailabilityTool, ensureServiceTool, syncToolDefinitions, attachPhoneNumber, greetingFor, AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL, LEGACY_BOOKING_TOOL_ID };
