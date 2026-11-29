@@ -73,3 +73,22 @@ test('customer text', () => {
   });
   expect(msg).toBe('Hi Jane, your appointment at Framar Salon has been changed: Colour + Cut with Priya Shah on Friday, December 4 at 2PM (about 3 hours 30 minutes). Call or text us at this number with any questions.');
 });
+
+test('checkSlot withMembers: lists who is busy and who is free, with the chosen member\'s clash', async () => {
+  mockContext([booking('a', '10:00', 120, 'Priya Shah', 'Jane Doe')]);
+  const r = await availability.checkSlot(business, { date: DATE, time: '11:00', service: 'Cut', teamMember: 'Priya Shah', withMembers: true });
+  expect(r).toMatchObject({ available: false, reason: 'member_busy' });
+  expect(r.conflict).toEqual({ type: 'booking', name: 'Jane Doe', start: '10:00' });
+  expect(r.members).toEqual([
+    { name: 'Priya Shah', role: '', canDo: true, conflict: { type: 'booking', name: 'Jane Doe', start: '10:00' } },
+    { name: 'Jason Lee', role: '', canDo: true, conflict: null },
+  ]);
+  expect(r.othersFree).toEqual(['Jason Lee']);
+});
+
+test('checkSlot without withMembers is unchanged (the AI path)', async () => {
+  mockContext([]);
+  const r = await availability.checkSlot(business, { date: DATE, time: '11:00', service: 'Cut' });
+  expect(r.available).toBe(true);
+  expect(r.members).toBeUndefined();
+});

@@ -21,6 +21,7 @@ const STAFF_ROUTES = [
   ['GET',  '/api/services'],                       // menu for "Add booking"
   ['GET',  '/api/bookings'],                       // whole shop schedule
   ['POST', '/api/bookings'],                       // add a booking
+  ['GET',  '/api/bookings/check'],                 // "Add a booking": is this time free, who is
   ['PUT',  `/api/bookings/${ID}`],                 // edit: time, length, services, team member, notes
   ['POST', `/api/bookings/${ID}/cancel`],
   ['POST', `/api/bookings/${ID}/status`],          // completed / no-show / undo / restore

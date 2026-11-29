@@ -4,7 +4,7 @@
 const { isStaffAllowed, planAllowsStaff } = require('../../server/staffAccess');
 
 const ALLOWED = [
-  'GET /api/business', 'GET /api/services', 'GET /api/bookings', 'POST /api/bookings',
+  'GET /api/business', 'GET /api/services', 'GET /api/bookings', 'POST /api/bookings', 'GET /api/bookings/check',
   'PUT /api/bookings/b1', 'POST /api/bookings/b1/cancel', 'POST /api/bookings/b1/status',
   'GET /api/bookings/b1/assign-options', 'POST /api/bookings/b1/assign',
   'GET /api/clients', 'GET /api/clients/c1',

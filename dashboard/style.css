@@ -755,3 +755,14 @@ tr.is-cancelled > td:not(.col-actions), li.daybook-row.is-cancelled > :not(.dayb
   .modal-actions:has(.team-login-remove) { flex-wrap: wrap; }
   .modal-actions .team-login-remove { width: 100%; order: 3; }
 }
+
+/* ── Add a booking: client lookup + live availability ─────────────────────── */
+.client-suggest { list-style: none; margin: 6px 0 0; padding: 4px; border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--sheet); box-shadow: var(--shadow); max-height: 260px; overflow-y: auto; }
+.client-suggest-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: none; text-align: left; cursor: pointer; font: inherit; color: var(--graphite); }
+.client-suggest-item.is-active { background: var(--ink-soft); }
+.client-suggest-name { font-weight: 700; }
+.client-suggest-meta { font-size: 13px; color: var(--graphite-3); }
+.client-picked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 14px; color: var(--graphite-2); padding: 10px 12px; border-radius: var(--r-md); background: var(--tint); }
+.slot-status { font-size: 14px; margin-top: -4px; }
+.slot-status-free { display: inline-flex; align-items: center; gap: 6px; color: var(--green); font-weight: 700; }
+.slot-status-free svg { width: 16px; height: 16px; flex-shrink: 0; }

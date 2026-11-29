@@ -1112,11 +1112,39 @@ function nextQuarterHour() {
 }
 
 // Owner or a team member adds a booking by hand (phone-in at the desk, regulars, etc.)
+// Clients whose name or phone matches what's typed (name: any word starts with it, or contains it; phone: digits)
+function matchClients(clients, field, value, limit = 6) {
+  if (!clients || !clients.length) return [];
+  if (field === 'phone') {
+    const digits = phoneKey(value);
+    if (digits.length < 3) return [];
+    return clients.filter(c => phoneKey(c.phone).includes(digits)).slice(0, limit);
+  }
+  const q = String(value || '').trim().toLowerCase();
+  if (q.length < 2) return [];
+  const starts = [], contains = [];
+  for (const c of clients) {
+    const n = String(c.name || '').toLowerCase();
+    if (n.split(/\s+/).some(w => w.startsWith(q)) || n.startsWith(q)) starts.push(c);
+    else if (n.includes(q)) contains.push(c);
+  }
+  return [...starts, ...contains].slice(0, limit);
+}
+
+function clientSummary(c) {
+  const visits = Number(c.visit_count) || 0;
+  return [
+    visits ? `${visits} visit${visits === 1 ? '' : 's'}` : 'No visits yet',
+    c.last_visit ? `last ${fmtDate(c.last_visit, { month: 'short', day: 'numeric', year: 'numeric' })}` : '',
+  ].filter(Boolean).join(' · ');
+}
+
 function AddBookingDialog({ business, onClose, onSaved }) {
   const toast = useToast();
   const members = normalizeTeam(business?.team_members || business?.barbers).map(m => m.name).filter(Boolean);
   const bookers = isStaff() ? [VIEWER.name] : [...new Set([...members, business?.owner_name].filter(Boolean))];
   const [services, setServices] = useState(null);
+  const [clients, setClients] = useState(null);
   const [form, setForm] = useState({
     customerName: '', customerPhone: '', customerEmail: '',
     service: '', date: localISODate(), time: nextQuarterHour(),
@@ -1124,7 +1152,12 @@ function AddBookingDialog({ business, onClose, onSaved }) {
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [conflict, setConflict] = useState(null); // { error, alternatives }
+  const [conflict, setConflict] = useState(null); // 409 from saving: { error, alternatives }
+  const [check, setCheck] = useState(null);       // live check: { available, error, alternatives, members, duration }
+  const [checking, setChecking] = useState(false);
+  const [picked, setPicked] = useState(null);     // client chosen from the list
+  const [suggestFor, setSuggestFor] = useState(null); // 'name' | 'phone' while typing in one of them
+  const [hi, setHi] = useState(0);
   const set = (k, v) => { setForm(f => ({ ...f, [k]: v })); setConflict(null); };
 
   useEffect(() => {
@@ -1135,7 +1168,62 @@ function AddBookingDialog({ business, onClose, onSaved }) {
         if (list.length) setForm(f => (f.service ? f : { ...f, service: list[0].name }));
       })
       .catch(() => setServices([]));
+    api('/api/clients').then(d => setClients(d.clients || [])).catch(() => setClients([]));
   }, []);
+
+  // Is the time free, and who on the team is? Asked as the shop changes the details.
+  useEffect(() => {
+    if (!form.service || !/^\d{2}:\d{2}$/.test(form.time) || !/^\d{4}-\d{2}-\d{2}$/.test(form.date)) { setCheck(null); return; }
+    let stale = false;
+    setChecking(true);
+    const t = setTimeout(() => {
+      const qs = new URLSearchParams({ date: form.date, time: form.time, service: form.service, teamMember: form.teamMember });
+      api(`/api/bookings/check?${qs}`)
+        .then(d => { if (!stale) setCheck(d); })
+        .catch(() => { if (!stale) setCheck(null); }) // the save still checks
+        .finally(() => { if (!stale) setChecking(false); });
+    }, 300);
+    return () => { stale = true; clearTimeout(t); };
+  }, [form.date, form.time, form.service, form.teamMember]);
+
+  const pickClient = c => {
+    setPicked(c);
+    setSuggestFor(null);
+    setConflict(null);
+    setForm(f => ({
+      ...f,
+      customerName: c.name || f.customerName,
+      customerPhone: c.phone ? fmtPhone(c.phone) : f.customerPhone,
+      service: c.preferred_service && (services || []).some(s => s.name === c.preferred_service) ? c.preferred_service : f.service,
+      teamMember: c.preferred_barber && members.includes(c.preferred_barber) ? c.preferred_barber : f.teamMember,
+    }));
+  };
+  // Typing over a picked client's name or phone means it's someone else
+  const typeContact = (k, v) => {
+    set(k, v);
+    setSuggestFor(k === 'customerName' ? 'name' : 'phone');
+    setHi(0);
+    if (picked) setPicked(null);
+  };
+
+  const suggestions = suggestFor && !picked
+    ? matchClients(clients, suggestFor, suggestFor === 'name' ? form.customerName : form.customerPhone)
+    : [];
+  // A full phone number already on file, though nobody was picked
+  const phoneMatches = !picked && phoneKey(form.customerPhone).length >= 10
+    ? (clients || []).filter(c => phoneKey(c.phone) === phoneKey(form.customerPhone))
+    : [];
+
+  const onContactKey = e => {
+    if (!suggestions.length) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHi(i => (i + 1) % suggestions.length); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(i => (i - 1 + suggestions.length) % suggestions.length); }
+    else if (e.key === 'Enter') { e.preventDefault(); pickClient(suggestions[Math.min(hi, suggestions.length - 1)]); }
+    else if (e.key === 'Escape') { e.stopPropagation(); setSuggestFor(null); }
+  };
+
+  const warning = conflict || (check && !check.available ? check : null);
+  const needsForce = !!warning;
 
   const save = async (force = false) => {
     setError('');
@@ -1157,25 +1245,81 @@ function AddBookingDialog({ business, onClose, onSaved }) {
   };
 
   const hasPhone = form.customerPhone.trim().length > 0;
+  const memberInfo = name => (check?.members || []).find(m => m.name === name);
+  const memberLabel = name => {
+    const m = memberInfo(name);
+    if (!m) return name;
+    if (!m.canDo) return `${name} · doesn’t do this`;
+    if (m.conflict) return `${name} · busy`;
+    return `${name} · free`;
+  };
+  // Free instead, when the chosen member can't
+  const freeOthers = form.teamMember && warning
+    ? (check?.members || []).filter(m => m.canDo && !m.conflict && m.name !== form.teamMember).map(m => m.name)
+    : [];
+
+  const suggestList = list => (
+    <ul className="client-suggest" role="listbox" aria-label="Matching clients">
+      {list.map((c, i) => (
+        <li key={c.id} role="option" aria-selected={i === hi}>
+          <button type="button" className={`client-suggest-item${i === hi ? ' is-active' : ''}`}
+            onMouseDown={e => e.preventDefault()} onClick={() => pickClient(c)} onMouseEnter={() => setHi(i)}>
+            <span className="client-suggest-name">{c.name}</span>
+            <span className="client-suggest-meta">{fmtPhone(c.phone)} · {clientSummary(c)}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
     <Modal title="Add a booking" onClose={onClose} actions={<>
       <button className="btn btn--secondary" onClick={onClose} disabled={saving}>Cancel</button>
-      {conflict
+      {needsForce
         ? <button className="btn btn--primary" onClick={() => save(true)} disabled={saving}>{saving ? 'Saving…' : 'Book anyway'}</button>
         : <button className="btn btn--primary" form="add-booking-form" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Add booking'}</button>}
     </>}>
       <form id="add-booking-form" className="stack" style={{ gap: 16 }} onSubmit={e => { e.preventDefault(); save(false); }}>
         <div className="form-grid">
-          <Field label="Customer name" htmlFor="ab-name" className="span-2">
-            <input id="ab-name" className="input" maxLength={100} required autoFocus value={form.customerName} onChange={e => set('customerName', e.target.value)} />
+          <Field label="Customer name" htmlFor="ab-name" className="span-2"
+            hint={!picked && clients && clients.length ? 'Start typing to find someone on your client list.' : null}>
+            <input id="ab-name" className="input" maxLength={100} required autoFocus autoComplete="off"
+              role="combobox" aria-expanded={suggestFor === 'name' && suggestions.length > 0} aria-autocomplete="list"
+              value={form.customerName} onChange={e => typeContact('customerName', e.target.value)}
+              onKeyDown={onContactKey} onBlur={() => setSuggestFor(null)} />
+            {suggestFor === 'name' && suggestions.length > 0 && suggestList(suggestions)}
           </Field>
           <Field label="Phone" optional htmlFor="ab-phone">
-            <input id="ab-phone" className="input" type="tel" inputMode="tel" value={form.customerPhone} onChange={e => set('customerPhone', e.target.value)} />
+            <input id="ab-phone" className="input" type="tel" inputMode="tel" autoComplete="off"
+              role="combobox" aria-expanded={suggestFor === 'phone' && suggestions.length > 0} aria-autocomplete="list"
+              value={form.customerPhone} onChange={e => typeContact('customerPhone', e.target.value)}
+              onKeyDown={onContactKey} onBlur={() => setSuggestFor(null)} />
           </Field>
           <Field label="Email" optional htmlFor="ab-email">
             <input id="ab-email" className="input" type="email" value={form.customerEmail} onChange={e => set('customerEmail', e.target.value)} />
           </Field>
+          {suggestFor === 'phone' && suggestions.length > 0 && <div className="span-2">{suggestList(suggestions)}</div>}
+          {picked && (
+            <div className="span-2 client-picked">
+              <span className="badge badge--green">Returning client</span>
+              <span>
+                <strong>{picked.name}</strong> · {clientSummary(picked)}
+                {(picked.preferred_service || picked.preferred_barber) && <> · usually {[picked.preferred_service, picked.preferred_barber && `with ${picked.preferred_barber}`].filter(Boolean).join(' ')}</>}
+              </span>
+              <button type="button" className="link-name" onClick={() => { setPicked(null); setForm(f => ({ ...f, customerName: '', customerPhone: '' })); }}>Not them?</button>
+            </div>
+          )}
+          {!picked && phoneMatches.length > 0 && (
+            <div className="span-2 client-picked">
+              <span className="badge">On file</span>
+              <span>This number belongs to {phoneMatches.map((c, i) => (
+                <React.Fragment key={c.id}>
+                  {i > 0 && (i === phoneMatches.length - 1 ? ' and ' : ', ')}
+                  <button type="button" className="link-name" onClick={() => pickClient(c)}>{c.name}</button>
+                </React.Fragment>
+              ))}. {phoneMatches.length === 1 ? 'Pick them to use their details, or keep going for someone new on the same phone.' : 'Pick one, or keep going for someone new.'}</span>
+            </div>
+          )}
           <Field label="Service" htmlFor="ab-service" className="span-2">
             {services && services.length ? (
               <select id="ab-service" className="select" value={form.service} onChange={e => set('service', e.target.value)}>
@@ -1195,7 +1339,7 @@ function AddBookingDialog({ business, onClose, onSaved }) {
             <Field label="With" htmlFor="ab-member">
               <select id="ab-member" className="select" value={form.teamMember} onChange={e => set('teamMember', e.target.value)}>
                 <option value="">Anyone</option>
-                {members.map(m => <option key={m} value={m}>{m}</option>)}
+                {members.map(m => <option key={m} value={m}>{memberLabel(m)}</option>)}
               </select>
             </Field>
           )}
@@ -1206,6 +1350,14 @@ function AddBookingDialog({ business, onClose, onSaved }) {
               </select>
             </Field>
           )}
+          {((checking && !check) || (check && check.available && !conflict)) && <div className="span-2 slot-status" aria-live="polite">
+            {checking && !check && <span className="muted">Checking the time…</span>}
+            {check && check.available && !conflict && (
+              <span className="slot-status-free"><Icon name="check" />
+                {form.teamMember ? `${form.teamMember} is free` : 'This time is free'}, {fmtTime(form.time)} – {fmtTime(minutesToHHMM(timeToMinutes(form.time) + (check.duration || 60)))}.
+              </span>
+            )}
+          </div>}
           <Field label="Notes" optional htmlFor="ab-notes" className="span-2">
             <input id="ab-notes" className="input" maxLength={500} value={form.notes} onChange={e => set('notes', e.target.value)} />
           </Field>
@@ -1213,10 +1365,16 @@ function AddBookingDialog({ business, onClose, onSaved }) {
         <SwitchRow id="ab-text" title="Text the customer a confirmation"
           description={hasPhone ? 'Sent from your Bimbly number.' : 'Add a phone number to send one.'}
           checked={hasPhone && form.textCustomer} disabled={!hasPhone} onChange={v => set('textCustomer', v)} />
-        {conflict && (
+        {warning && (
           <Notice type="warn">
-            {conflict.error}
-            {conflict.alternatives && conflict.alternatives.length > 0 && <> Free nearby: {conflict.alternatives.map((a, i) => (
+            {warning.error}
+            {freeOthers.length > 0 && <> Free then instead: {freeOthers.map((n, i) => (
+              <React.Fragment key={n}>
+                {i > 0 && ', '}
+                <button type="button" className="link-name" onClick={() => set('teamMember', n)}>{n}</button>
+              </React.Fragment>
+            ))}.</>}
+            {warning.alternatives && warning.alternatives.length > 0 && <> Free nearby: {warning.alternatives.map((a, i) => (
               <React.Fragment key={a.date + a.time}>
                 {i > 0 && ', '}
                 <button type="button" className="link-name" onClick={() => { setForm(f => ({ ...f, date: a.date, time: a.time })); setConflict(null); }}>

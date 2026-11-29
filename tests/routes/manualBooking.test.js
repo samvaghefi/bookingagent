@@ -94,3 +94,44 @@ test('still saves when the booked_by column has not been added yet', async () =>
   expect(inserted[0].booked_by).toBeUndefined();
   expect(inserted[0].source).toBe('manual');
 });
+
+describe('GET /api/bookings/check (live check while adding a booking)', () => {
+  const q = '/api/bookings/check?date=2030-01-15&time=14:30&service=manicure&teamMember=Lina';
+
+  test('a free time: available, with every member and the service length', async () => {
+    slotResult = { available: true, members: [{ name: 'Lina', role: '', canDo: true, conflict: null }] };
+    const res = await request(buildApp()).get(q);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ available: true, error: '', duration: 45 });
+    expect(res.body.members[0]).toMatchObject({ name: 'Lina', canDo: true, conflictShort: '' });
+  });
+
+  test("the chosen member is busy: says who they're with, lists free times, saves nothing", async () => {
+    const conflict = { type: 'booking', name: 'Omar Khan', start: '14:00' };
+    slotResult = {
+      available: false, reason: 'member_busy', conflict,
+      alternatives: [{ date: '2030-01-15', time: '15:00' }],
+      members: [{ name: 'Lina', role: '', canDo: true, conflict }, { name: 'Sam Vaghefi', role: '', canDo: true, conflict: null }],
+    };
+    const res = await request(buildApp()).get(q);
+    expect(res.status).toBe(200);
+    expect(res.body.available).toBe(false);
+    expect(res.body.error).toBe('Lina already has Omar Khan at 2:00 PM.');
+    expect(res.body.alternatives).toHaveLength(1);
+    expect(res.body.members[0].conflictShort).toBe('Has Omar Khan at 2:00 PM');
+    expect(inserted).toHaveLength(0);
+  });
+
+  test('bad date or time → 400', async () => {
+    const app = buildApp();
+    expect((await request(app).get('/api/bookings/check?date=nope&time=14:30')).status).toBe(400);
+    expect((await request(app).get('/api/bookings/check?date=2030-01-15&time=2pm')).status).toBe(400);
+  });
+});
+
+test('POST 409 names the clash for the chosen team member', async () => {
+  slotResult = { available: false, reason: 'member_busy', conflict: { type: 'blocked', note: 'Lunch' }, alternatives: [] };
+  const res = await request(buildApp()).post('/api/bookings').send(body());
+  expect(res.status).toBe(409);
+  expect(res.body.error).toBe('Lina has blocked time then (Lunch).');
+});

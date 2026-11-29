@@ -412,7 +412,9 @@ function teamFor(members, eligible) {
 }
 
 // Check one start time. Returns { available, reason, duration, alternatives }
-async function checkSlot(business, { date, time, service, teamMember, durationMinutes }) {
+// withMembers: also list every team member with canDo / conflict at that time
+// (the dashboard's "Add a booking" shows who is free while the shop fills it in).
+async function checkSlot(business, { date, time, service, teamMember, durationMinutes, withMembers = false }) {
   const tz = business.timezone || DEFAULT_TZ;
   const at = parseTime(time);
   const ctx = await module.exports.loadContext(business, date, DateTime.fromISO(date, { zone: tz }).plus({ days: 7 }).toISODate());
@@ -428,7 +430,19 @@ async function checkSlot(business, { date, time, service, teamMember, durationMi
     if (anyone && anyone.available) othersFree = anyone.freeMembers.filter(n => norm(n) !== norm(teamMember));
   }
   const alternatives = check.available || check.reason === 'member_not_eligible' ? [] : findAlternatives(ctx, date, at, duration, teamMember, eligible);
-  return { date, time: at == null ? null : toHHMM(at), duration, timezone: tz, team: teamFor(ctx.members, eligible), ...check, othersFree, alternatives };
+  const out = { date, time: at == null ? null : toHHMM(at), duration, timezone: tz, team: teamFor(ctx.members, eligible), ...check, othersFree, alternatives };
+  if (withMembers) {
+    out.members = ctx.members.filter(m => m.name).map(m => ({
+      name: m.name,
+      role: m.role || '',
+      canDo: !eligible || eligible.includes(norm(m.name)),
+      conflict: at == null || day.closed ? null : memberConflict(inputs, m.name, at, at + duration),
+    }));
+    // The chosen member's clash in detail ("Priya Shah already has Omar Khan at 12:00 PM")
+    const picked = teamMember && out.members.find(m => norm(m.name) === norm(teamMember));
+    out.conflict = picked && !check.available && check.reason === 'member_busy' ? picked.conflict : null;
+  }
+  return out;
 }
 
 // Nearest free times on the same day, else the first free times in the next 7 days

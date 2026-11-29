@@ -301,6 +301,47 @@ const SLOT_REASONS = {
   member_not_eligible: "That team member doesn't do this service (Settings → Services → Who does this).",
 };
 
+// A manual booking's length: the service's duration_minutes, else 60
+async function manualDuration(businessId, service) {
+  const { data: services } = await supabase
+    .from('services')
+    .select('name, duration_minutes')
+    .eq('business_id', businessId);
+  const match = (services || []).find(s => String(s.name).toLowerCase() === String(service).toLowerCase());
+  return { match, duration: Number(match?.duration_minutes) || 60 };
+}
+
+// GET /api/bookings/check?date=&time=&service=&teamMember= — "Add a booking" asks
+// while the shop fills it in: is this time free, and who on the team is?
+// → { available, reason, error, alternatives, duration, members: [{ name, role, canDo, conflict, conflictShort }] }
+// Only a warning: the shop can still book anyway (POST with force).
+router.get('/api/bookings/check', async (req, res) => {
+  const str = v => (typeof v === 'string' ? v.trim() : '');
+  const date = str(req.query.date);
+  const time = str(req.query.time);
+  const service = str(req.query.service);
+  const teamMember = str(req.query.teamMember);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !DateTime.fromISO(date).isValid) return res.status(400).json({ error: 'Pick a date.' });
+  if (!/^\d{2}:\d{2}$/.test(time)) return res.status(400).json({ error: 'Pick a time.' });
+  try {
+    const { duration } = await manualDuration(req.business.id, service);
+    const slot = await availability.checkSlot(req.business, {
+      date, time, service, durationMinutes: duration, teamMember: teamMember || undefined, withMembers: true,
+    });
+    res.json({
+      available: !!slot.available,
+      reason: slot.available ? null : slot.reason,
+      error: slot.available ? '' : editClashText(slot.reason, slot.conflict, teamMember),
+      alternatives: slot.alternatives || [],
+      duration,
+      members: (slot.members || []).map(m => ({ ...m, conflictShort: conflictShort(m.conflict) })),
+    });
+  } catch (err) {
+    console.error('GET /api/bookings/check error:', err.message);
+    res.status(500).json({ error: 'Couldn’t check the time.' });
+  }
+});
+
 router.post('/api/bookings', async (req, res) => {
   const b = req.body || {};
   const str = v => (typeof v === 'string' ? v.trim() : '');
@@ -333,21 +374,16 @@ router.post('/api/bookings', async (req, res) => {
   }
 
   try {
-    const { data: services } = await supabase
-      .from('services')
-      .select('name, duration_minutes')
-      .eq('business_id', req.business.id);
-    const match = (services || []).find(s => String(s.name).toLowerCase() === service.toLowerCase());
-    const duration = Number(match?.duration_minutes) || 60;
+    const { match, duration } = await manualDuration(req.business.id, service);
 
     if (!b.force) {
       try {
         const slot = await availability.checkSlot(req.business, {
-          date, time, service, durationMinutes: duration, teamMember: teamMember || undefined,
+          date, time, service, durationMinutes: duration, teamMember: teamMember || undefined, withMembers: true,
         });
         if (!slot.available) {
           return res.status(409).json({
-            error: SLOT_REASONS[slot.reason] || 'That time isn’t free.',
+            error: editClashText(slot.reason, slot.conflict, teamMember),
             reason: slot.reason,
             alternatives: slot.alternatives || [],
           });
