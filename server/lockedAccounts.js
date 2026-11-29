@@ -3,11 +3,12 @@
 /**
  * Accounts whose sign-in details can't be changed from the app: no password
  * change, no "forgot password" email, no reset link. Used for the shared demo
- * account, so a prospect can't lock everyone else out. Change its password with
- * scripts/create-demo-account.js --password '<new>'.
+ * accounts (Framar Salon, Fade Room, Minh Nail Bar), so a prospect can't lock
+ * everyone else out. Change a password with
+ * scripts/create-demo-account.js [--shop fade-room|minh-nail-bar] --password '<new>'.
  * (Email addresses can't be changed from the app for any account.)
  */
-const LOCKED_EMAILS = ['demo@bimblyai.com'];
+const LOCKED_EMAILS = ['demo@bimblyai.com', 'faderoom@bimblyai.com', 'naildemo@bimblyai.com'];
 
 function isLockedAccount(email) {
   return LOCKED_EMAILS.includes(String(email || '').trim().toLowerCase());

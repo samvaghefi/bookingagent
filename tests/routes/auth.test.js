@@ -414,5 +414,7 @@ describe('locked demo account (demo@bimblyai.com)', () => {
     const { isLockedAccount } = require('../../server/lockedAccounts');
     expect(isLockedAccount('sam@example.com')).toBe(false);
     expect(isLockedAccount(' DEMO@bimblyai.com ')).toBe(true);
+    expect(isLockedAccount('faderoom@bimblyai.com')).toBe(true);
+    expect(isLockedAccount('NailDemo@bimblyai.com')).toBe(true);
   });
 });
