@@ -410,7 +410,7 @@ app.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => {
       // saveCallerDetails: remember the caller's name (and phone / note) for this call
       for (const tc of toolCalls.filter(t => t.function?.name === 'saveCallerDetails')) {
         const args = parseArgs(tc);
-        rememberCaller(callId, args);
+        await rememberCaller(callId, args);
         console.log('👤 saveCallerDetails', JSON.stringify(args));
         results.push({ toolCallId: tc.id, result: args.customerName ? `Saved: ${args.customerName}. Carry on with the booking.` : 'No name was given. Ask the caller for their name, then call saveCallerDetails again.' });
       }
@@ -440,12 +440,12 @@ app.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => {
 
       // The model sometimes calls bookAppointment with no (or some) arguments and then
       // repeats the empty call. Fill gaps from what this call already confirmed.
-      const known = fillFromCall(bookingData, confirmedSlot(callId), phoneNumber, callerDetails(callId));
+      const known = fillFromCall(bookingData, await confirmedSlot(callId), phoneNumber, await callerDetails(callId));
 
       // Never save an incomplete booking
       let incomplete = incompleteBookingMessage(bookingData, known);
       if (incomplete) {
-        const attempts = countFailedBooking(callId);
+        const attempts = await countFailedBooking(callId);
         const onlyNameMissing = !bookingData.name && !incompleteBookingMessage({ ...bookingData, name: 'x' });
         if (onlyNameMissing && attempts >= 3) {
           // Last resort: everything but the name is known and the model is stuck. Book it

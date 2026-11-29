@@ -275,27 +275,27 @@ describe('saveCallerDetails fills the name into an empty booking', () => {
   const mem = require('../../server/callMemory');
   const SLOT = { date: '2026-11-27', time: '17:00', service: "Men's Cut & Finish – Senior Stylist", preferredBarber: 'Jason Lee' };
 
-  test('empty booking + saved name + confirmed time → complete booking', () => {
-    mem.rememberCaller('call-jason', { customerName: 'Jason Mann' });
-    mem.rememberCaller('call-jason', { customerName: 'Jason Mann', specialRequests: 'low fade' });
+  test('empty booking + saved name + confirmed time → complete booking', async () => {
+    await mem.rememberCaller('call-jason', { customerName: 'Jason Mann' });
+    await mem.rememberCaller('call-jason', { customerName: 'Jason Mann', specialRequests: 'low fade' });
     const data = {};
-    fillFromCall(data, SLOT, '+16472937171', mem.callerDetails('call-jason'));
+    fillFromCall(data, SLOT, '+16472937171', await mem.callerDetails('call-jason'));
     expect(incompleteBookingMessage(data)).toBeNull();
     expect(data).toMatchObject({ name: 'Jason Mann', specialRequests: 'low fade', customerPhone: '+16472937171', date: '2026-11-27', time: '17:00', preferredBarber: 'Jason Lee' });
   });
 
-  test('a name the model did send wins; "none" never overwrites a saved note', () => {
-    mem.rememberCaller('call-2', { customerName: 'Jay', specialRequests: 'none' });
+  test('a name the model did send wins; "none" never overwrites a saved note', async () => {
+    await mem.rememberCaller('call-2', { customerName: 'Jay', specialRequests: 'none' });
     const data = { name: 'Jason Mann' };
-    fillFromCall(data, SLOT, '+16472937171', mem.callerDetails('call-2'));
+    fillFromCall(data, SLOT, '+16472937171', await mem.callerDetails('call-2'));
     expect(data.name).toBe('Jason Mann');
     expect(data.specialRequests).toBeUndefined();
   });
 
-  test('the retry reply includes the saved name', () => {
-    mem.rememberCaller('call-3', { customerName: 'Jason Mann' });
+  test('the retry reply includes the saved name', async () => {
+    await mem.rememberCaller('call-3', { customerName: 'Jason Mann' });
     const data = {};
-    const known = fillFromCall(data, null, '+16472937171', mem.callerDetails('call-3'));
+    const known = fillFromCall(data, null, '+16472937171', await mem.callerDetails('call-3'));
     const msg = incompleteBookingMessage(data, known);
     expect(msg).toContain('"customerName":"Jason Mann"');
   });

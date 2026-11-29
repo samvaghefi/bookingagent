@@ -91,7 +91,7 @@ async function handleCheckAvailability(business, args = {}, { onAvailable } = {}
     const free = withRoles(r.freeMembers || [], members);
     if (r.available) {
       const onlyOne = r.freeMembers && r.freeMembers.length === 1 ? r.freeMembers[0] : null;
-      if (onAvailable) onAvailable({ date, time: args.time, service: args.service, preferredBarber: teamMember || onlyOne });
+      if (onAvailable) await onAvailable({ date, time: args.time, service: args.service, preferredBarber: teamMember || onlyOne });
       const who = teamMember ? ` with ${teamMember}`
         : onlyOne ? ` with ${free[0]}`
         : free.length ? `. Free for this service then: ${orList(free)}. If the caller wants someone, offer only these names` : '';
