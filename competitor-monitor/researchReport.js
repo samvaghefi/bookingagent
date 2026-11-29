@@ -94,8 +94,10 @@ async function generateStrategicAnalysis(researchResults) {
 RESEARCH DATA:
 ${JSON.stringify(researchResults.filter(r => !r.error), null, 2)}
 
-BIMBLYAI CONTEXT:
+BIMBLYAI CONTEXT (generated from bimblyai's codebase, so it is accurate):
 ${JSON.stringify(bimblyContext, null, 2)}
+
+Everything in keyFeatures, everyPlanIncludes and multiStaff is shipped and live today: never describe it as missing, a gap, a blindspot or something to build. Only treat a feature as missing if it is in missingFeatures or clearly absent from all of them.
 
 Return JSON with these exact fields:
 {

@@ -108,6 +108,11 @@ Sam's Barbershop, Toronto
 ## Environment Variables (set in Render)
 SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, NODE_ENV, STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_STARTER_PRICE_ID, STRIPE_PRO_PRICE_ID, STRIPE_PRICE_ID (legacy fallback), STRIPE_WEBHOOK_SECRET, JWT_SECRET, RENDER_EXTERNAL_URL
 
+## Plans file + competitor monitor (one source of truth)
+- dashboard/plans.js (UMD): PLAN_ORDER, PLAN_INFO (name, who, price, teamLimit, features), EVERY_PLAN, teamLimit(). The dashboard loads it before app.jsx (window.BimblyPlans); change plan wording/prices/limits there only
+- competitor-monitor/bimbly-context.js builds Bimbly's description FROM THE CODE on every run: plans from dashboard/plans.js; SHIPPED features each claimed only while their file/pattern exists; NOT_YET_BUILT items drop out once code matching `appears` exists. When a feature ships: add a SHIPPED entry (and remove it from NOT_YET_BUILT). tests/unit/bimblyContext.test.js fails if a marker stops matching
+- The daily intel prompt (index.js getAiAnalysis) and the research report tell the model everything shipped is live and must not be called missing
+
 ## Pricing Tiers
 - Solo:    CA$39/mo  — STRIPE_SOLO_PRICE_ID (set in Render env vars)
 - Starter: CA$99/mo  — STRIPE_STARTER_PRICE_ID (set in Render env vars)

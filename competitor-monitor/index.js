@@ -274,11 +274,16 @@ ${changesSummary}
 Here is bimblyai's current state:
 - Name: ${bimblyContext.name}
 - Tagline: ${bimblyContext.tagline}
-- Pricing: ${bimblyContext.pricing.map(p => `${p.plan} CA$${p.price}/mo`).join(', ')}
-- Key features: ${bimblyContext.keyFeatures.join('; ')}
-- Missing features (backlog): ${bimblyContext.missingFeatures.join('; ')}
+- Pricing: ${bimblyContext.pricing.map(p => `${p.plan} CA$${p.price}/mo (${p.teamMembers})`).join(', ')}
+- Multi-staff support: ${bimblyContext.multiStaff}
+- Every plan includes: ${bimblyContext.everyPlanIncludes.join('; ')}
+- Shipped and live today: ${bimblyContext.keyFeatures.join('; ')}
+- Not built yet: ${bimblyContext.missingFeatures.join('; ') || 'nothing listed'}
 - Target customer: ${bimblyContext.targetCustomer}
 - Geographic focus: ${bimblyContext.geographicFocus}
+- Languages: ${bimblyContext.languages}
+
+This list is generated from bimblyai's codebase, so it is accurate. Everything under "Shipped and live today" exists now: never call it missing, a gap, a blindspot or a priority to build. Only treat something as missing if it is under "Not built yet" or is clearly absent from both lists.
 
 Respond with ONLY a valid JSON object (no markdown, no commentary) with these fields:
 {

@@ -166,9 +166,8 @@ function teamWords(businessType) {
   return { one: 'team member', many: 'team members', roles: ['Team Member', 'Manager'] };
 }
 
-function teamLimit(plan) {
-  return plan === 'pro' ? Infinity : plan === 'starter' ? 4 : 1;
-}
+// Plans, prices, team limits and "every plan includes": dashboard/plans.js (shared with the competitor monitor)
+const { PLAN_ORDER, PLAN_INFO, EVERY_PLAN, teamLimit } = window.BimblyPlans;
 
 function normalizeTeam(list) {
   return (list || []).map(m => typeof m === 'string' ? { name: m, role: '', calendarId: '' } : { role: '', calendarId: '', ...m });
@@ -3542,32 +3541,6 @@ const STATUS_INFO = {
 };
 
 // Same plans and wording as bimblyai.com/#pricing
-const PLAN_ORDER = ['solo', 'starter', 'pro'];
-const PLAN_INFO = {
-  solo: {
-    name: 'Solo', who: 'Just you', price: 39,
-    features: ['1 team member', 'Everything every plan includes', '"Powered by Bimbly" shown on your booking page'],
-  },
-  starter: {
-    name: 'Starter', who: '2 to 4 people', price: 99,
-    features: ['Up to 4 team members, each with their own calendar', 'Your logo on your booking page', 'Download your bookings and client list'],
-  },
-  pro: {
-    name: 'Pro', who: '5 or more people', price: 199,
-    features: ['5 or more team members', 'Everything in Starter', 'Priority support from real people, with faster replies'],
-  },
-};
-const EVERY_PLAN = [
-  'Answers every call, day and night, with no call limit',
-  "Books into each person's calendar",
-  'Text confirmations and reminders',
-  'Your own booking page for Google Maps and Instagram',
-  'Walk-in line with a QR code',
-  'Deposits to cut no-shows',
-  'Client history for every customer',
-  'Your bookings and numbers at a glance',
-];
-
 function BillingPage({ business, onBusinessUpdated, go }) {
   const toast = useToast();
   const [billing, setBilling] = useState(null);
