@@ -8,9 +8,10 @@ const { DateTime } = require('luxon');
 
 const TZ = 'America/Toronto';
 const now = DateTime.now().setZone(TZ);
-const laterThisMonth = now.endOf('month').toISODate();
+// Dates must sit inside the dashboard's window (8 weeks back to 4 weeks ahead) on any day of the month
+const laterThisMonth = DateTime.min(now.endOf('month'), now.plus({ days: 7 })).toISODate();
 const earlierThisMonth = now.startOf('month').toISODate();
-const lastMonth = now.minus({ months: 1 }).startOf('month').plus({ days: 2 }).toISODate();
+const lastMonth = now.minus({ months: 1 }).endOf('month').toISODate(); // last day of last month: always within 8 weeks
 
 const BOOKINGS = [
   { appointment_date: laterThisMonth, appointment_time: '11:00:00', customer_name: 'Sarah', service_ids: ['Manicure'], status: 'confirmed' },
