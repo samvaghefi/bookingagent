@@ -75,10 +75,15 @@ function bookingsByClient(clients, bookings) {
   return out;
 }
 
-// Visits, last visit, favourite service and team member, per client id
-function statsByClient(clients, bookings) {
+// Bookings that never happened don't count as visits
+const NOT_A_VISIT = new Set(['cancelled', 'no-show']);
+
+// Visits, last visit, favourite service and team member, per client id.
+// today (YYYY-MM-DD, shop time zone): when given, upcoming bookings aren't visits yet.
+function statsByClient(clients, bookings, today = null) {
   const result = {};
-  for (const [id, list] of bookingsByClient(clients, bookings)) {
+  for (const [id, all] of bookingsByClient(clients, bookings)) {
+    const list = all.filter(b => !NOT_A_VISIT.has(b.status) && (!today || !b.appointment_date || b.appointment_date <= today));
     const services = {}, barbers = {};
     let last = null;
     for (const b of list) {

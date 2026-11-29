@@ -110,3 +110,30 @@ describe('bookings and stats per client when a phone is shared', () => {
     expect(stats.daniels.visit_count).toBe(2);
   });
 });
+
+describe('visits are past, kept bookings only', () => {
+  const { statsByClient } = load();
+  const clients = [{ id: 'ana', name: 'Ana Lee', phone: '+14165550100', created_at: '2026-01-01T00:00:00Z' }];
+  const b = (date, status, service = 'Cut', barber = 'Jay') => ({ customer_name: 'Ana Lee', customer_phone: '+14165550100', appointment_date: date, status, service_ids: [service], preferred_barber: barber });
+  const bookings = [
+    b('2026-11-01', 'completed', 'Cut', 'Jay'),
+    b('2026-11-10', 'completed', 'Cut', 'Jay'),
+    b('2026-11-20', 'cancelled', 'Colour', 'Priya'),
+    b('2026-11-25', 'no-show', 'Colour', 'Priya'),
+    b('2026-11-29', 'confirmed', 'Colour', 'Priya'), // today: counts
+    b('2026-12-09', 'confirmed', 'Colour', 'Priya'), // upcoming: not a visit yet
+  ];
+
+  test('upcoming, cancelled and no-show bookings are not visits', () => {
+    const s = statsByClient(clients, bookings, '2026-11-29').ana;
+    expect(s.visit_count).toBe(3);
+    expect(s.last_visit).toBe('2026-11-29');
+    expect(s.preferred_service).toBe('Cut');
+    expect(s.preferred_barber).toBe('Jay');
+  });
+
+  test('no visits yet: zero and no last visit', () => {
+    const s = statsByClient(clients, [b('2026-12-09', 'confirmed')], '2026-11-29').ana;
+    expect(s).toEqual({ visit_count: 0, last_visit: null, preferred_service: null, preferred_barber: null });
+  });
+});

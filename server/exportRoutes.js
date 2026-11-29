@@ -1,6 +1,7 @@
 'use strict';
 
 const { phoneKey, statsByClient } = require('./clientService');
+const { DateTime } = require('luxon');
 const { fetchAll } = require('./fetchAll');
 const express = require('express');
 const { createClient } = require('@supabase/supabase-js');
@@ -93,12 +94,13 @@ router.get('/api/export/clients', authMiddleware, requireExportPlan, async (req,
     const [{ data: clients }, { data: bookings }] = await Promise.all([
       supabase.from('clients').select('*').eq('business_id', req.business.id).order('name'),
       fetchAll(() => supabase.from('bookings')
-        .select('customer_name, customer_phone, appointment_date, service_ids, preferred_barber')
+        .select('customer_name, customer_phone, appointment_date, service_ids, preferred_barber, status')
         .eq('business_id', req.business.id)),
     ]);
 
-    // Per client (people can share a phone; matched by name then)
-    const stats = statsByClient(clients || [], bookings || []);
+    // Per client (people can share a phone; matched by name then). Only past, kept bookings are visits.
+    const now = DateTime.now().setZone(req.business.timezone || 'America/Toronto');
+    const stats = statsByClient(clients || [], bookings || [], (now.isValid ? now : DateTime.now().setZone('America/Toronto')).toISODate());
 
     const headers = ['Name', 'Phone', 'Total Visits', 'Last Visit', 'Preferred Service', 'Preferred Team Member', 'Tags', 'Notes', 'Created At'];
 

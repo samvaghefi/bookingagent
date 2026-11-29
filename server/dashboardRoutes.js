@@ -12,6 +12,12 @@ const { sortServices, cleanLabel, cleanList, splitServiceNames } = require('./se
 const { isLockedAccount, LOCKED_MESSAGE } = require('./lockedAccounts');
 const bcrypt = require('bcryptjs');
 const { DateTime } = require('luxon');
+
+// Today's date (YYYY-MM-DD) in the shop's time zone
+function shopToday(business) {
+  const now = DateTime.now().setZone((business && business.timezone) || 'America/Toronto');
+  return (now.isValid ? now : DateTime.now().setZone('America/Toronto')).toISODate();
+}
 const { passwordError, normalizeEmail } = require('./signupValidation');
 const { planAllowsStaff } = require('./staffAccess');
 const availability = require('./availabilityService');
@@ -740,7 +746,7 @@ router.get('/api/clients', async (req, res) => {
     const [{ data: clients, error: cErr }, { data: bookings, error: bErr }] = await Promise.all([
       supabase.from('clients').select('*').eq('business_id', req.business.id).order('name'),
       fetchAll(() => supabase.from('bookings')
-        .select('customer_name, customer_phone, appointment_date, service_ids, preferred_barber')
+        .select('customer_name, customer_phone, appointment_date, service_ids, preferred_barber, status')
         .eq('business_id', req.business.id))
     ]);
 
@@ -748,7 +754,7 @@ router.get('/api/clients', async (req, res) => {
     if (bErr) throw bErr;
 
     // Per client, not per phone: people can share a phone (matched by name then)
-    const stats = statsByClient(clients || [], bookings || []);
+    const stats = statsByClient(clients || [], bookings || [], shopToday(req.business));
 
     const enriched = (clients || []).map(c => ({
       ...c,
@@ -832,7 +838,7 @@ router.get('/api/clients/:id', async (req, res) => {
     // Only this client's bookings when others share the phone
     const people = (samePhone && samePhone.length) ? samePhone : [client];
     const bookings = bookingsByClient(people, phoneBookings || []).get(client.id) || [];
-    const stats = statsByClient(people, phoneBookings || []);
+    const stats = statsByClient(people, phoneBookings || [], shopToday(req.business));
     const enriched = { ...client, ...(stats[client.id] || { visit_count: 0, last_visit: null, preferred_service: null, preferred_barber: null }) };
 
     res.json({ client: enriched, bookings });
