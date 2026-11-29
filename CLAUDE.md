@@ -261,6 +261,15 @@ After EVERY change:
 3. git push origin main
 Pushing to main auto-deploys to Render.
 
+### Shipping a customer-facing feature (or removing one): update the competitor monitor in the same commit
+The daily intel email and research report describe Bimbly from competitor-monitor/bimbly-context.js. If a feature isn't listed there, the AI assumes it's missing and may flag it as URGENT (this happened with multi-barber support on 2026-11-29). So, in the same commit as the feature:
+1. Add a SHIPPED entry { feature: plain-language description a shop owner would recognise, file, pattern } pointing at code that only exists because of the feature
+2. If it was in NOT_YET_BUILT, remove it from there
+3. Plan, price, team-limit or "every plan includes" changes go in dashboard/plans.js only (the monitor reads it)
+4. Run npx jest tests/unit/bimblyContext.test.js
+5. Say in the reply to the user that the monitor's feature list was updated
+Skip this for bug fixes, refactors and internal changes nobody would see.
+
 ## Next Priorities
 1. Set STRIPE_WEBHOOK_SECRET in Render after creating the webhook endpoint in Stripe Dashboard
 
