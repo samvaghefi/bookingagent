@@ -81,3 +81,28 @@ describe('sendReminderSMS', () => {
     expect(result).toBe(false);
   });
 });
+
+
+describe('texts to fictional 555-01xx numbers (demo sample clients) are skipped', () => {
+  test('isFictionalNumber', () => {
+    jest.resetModules();
+    jest.doMock('twilio', () => jest.fn().mockReturnValue({ messages: { create: jest.fn() } }));
+    jest.doMock('@sendgrid/mail', () => ({ setApiKey: jest.fn(), send: jest.fn() }));
+    const { isFictionalNumber } = require('../../server/notificationService');
+    expect(isFictionalNumber('+14165550100')).toBe(true);
+    expect(isFictionalNumber('(905) 555-0199')).toBe(true);
+    expect(isFictionalNumber('+14165550200')).toBe(false); // outside the reserved block
+    expect(isFictionalNumber('+16475845925')).toBe(false);
+    expect(isFictionalNumber('')).toBe(false);
+  });
+
+  test('a reminder to a sample client is not sent; a real number is', async () => {
+    const { sendReminderSMS, mockCreate } = buildModule();
+    const biz = { name: 'Fade Room', twilio_phone: '+16473720681', timezone: 'America/Toronto' };
+    const booking = { customer_name: 'Marcus Reid', service_ids: ['Skin Fade'], appointment_date: '2026-12-01', appointment_time: '10:00:00' };
+    await sendReminderSMS(biz, { ...booking, customer_phone: '+14165550100' });
+    expect(mockCreate).not.toHaveBeenCalled();
+    await sendReminderSMS(biz, { ...booking, customer_phone: '+16475551234' });
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+});

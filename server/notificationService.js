@@ -1,10 +1,31 @@
 const twilio = require('twilio');
 const sgMail = require('@sendgrid/mail');
 
-const twilioClient = twilio(
+const realTwilio = twilio(
   process.env.TWILIO_ACCOUNT_SID,
   process.env.TWILIO_AUTH_TOKEN
 );
+
+// 555-0100 to 555-0199 is reserved for fiction in North America. The demo shops'
+// sample clients use it, so no text ever goes to them (reminders, Notify, edits).
+function isFictionalNumber(phone) {
+  let d = String(phone || '').replace(/\D/g, '');
+  if (d.length === 11 && d[0] === '1') d = d.slice(1);
+  return d.length === 10 && d.slice(3, 7) === '5550' && d[7] === '1';
+}
+
+// Every text goes through here
+const twilioClient = {
+  messages: {
+    create: async opts => {
+      if (isFictionalNumber(opts && opts.to)) {
+        console.log(`SMS skipped: ${opts.to} is a fictional 555-01xx number (sample data)`);
+        return { sid: null, status: 'skipped' };
+      }
+      return realTwilio.messages.create(opts);
+    },
+  },
+};
 
 sgMail.setApiKey(process.env.SENDGRID_API_KEY);
 
@@ -439,7 +460,7 @@ async function sendCancellationSMS(business, booking) {
   }
 }
 
-module.exports = {
+module.exports = { isFictionalNumber,
   sendCancellationSMS,
   cancellationMessage,
   sendRescheduleSMS,
