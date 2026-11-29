@@ -21,7 +21,9 @@ function loadSystemPromptTemplate() {
 }
 
 const VAPI_BASE = 'https://api.vapi.ai';
-const TEMPLATE_ASSISTANT_ID = 'f7e41498-1d7b-4297-866f-c070c0bdd92e'; // Sam's Barbershop — reference config for new business clones
+// Vapi assistant "Bimbly template - do not delete": every new shop's assistant is cloned from it.
+// It was Sams Barbershop's (shop deleted 2026-11-29); it has no phone number and no shop. Never delete it.
+const TEMPLATE_ASSISTANT_ID = 'f7e41498-1d7b-4297-866f-c070c0bdd92e';
 
 // Fields returned by GET /assistant that are NOT accepted by POST /assistant.
 // Sending these back causes a 400.

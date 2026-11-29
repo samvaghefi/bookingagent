@@ -3,12 +3,9 @@
 ## What This Is
 Multi-tenant AI voice receptionist SaaS. Small businesses get an AI agent that answers calls and books appointments 24/7. Built under the Bimbly brand (bimblyai.com).
 
-## First Customer
-Sam's Barbershop, Toronto
-- Business ID: a09fdd0b-421e-479a-b4d7-120f6a72a043
-- Vapi Assistant ID: 3f7183f9-4796-4104-8b08-015a4d675792
-- Email: samsbarbershoptoronto@gmail.com
-- Phone: +16475845925
+## Vapi template assistant
+- Every new shop's assistant is cloned from Vapi assistant f7e41498-1d7b-4297-866f-c070c0bdd92e, named "Bimbly template - do not delete" (TEMPLATE_ASSISTANT_ID in vapiService.js). It has no shop and no phone number. Never delete it, or signups get no AI receptionist
+- It was Sams Barbershop's (a test shop, never on Stripe). That shop was deleted 2026-11-29 and its number +16475845925 released; backup in ~/Documents/bimbly-backups/sams-barbershop-2026-11-29.json. scripts/sync-vapi-assistants.js only syncs shops, so it doesn't touch the template
 
 ## Tech Stack
 - Backend: Node.js 22 (pinned in .node-version, which Render uses; puppeteer 25 needs >=22.12) + Express 5
