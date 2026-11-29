@@ -76,7 +76,34 @@ router.get('/api/business', async (req, res) => {
 
 // PUT /api/business — update allowed business fields
 // Fields that require a Vapi system-prompt rebuild when changed:
-const VAPI_PROMPT_FIELDS = new Set(['name', 'address', 'business_hours', 'ai_name', 'barbers', 'team_members', 'deposit_enabled', 'deposit_amount']);
+const VAPI_PROMPT_FIELDS = new Set(['name', 'address', 'business_hours', 'ai_name', 'barbers', 'team_members', 'deposit_enabled', 'deposit_amount', 'timezone']);
+
+// Rebuild the AI receptionist's prompt from what's saved (shop details + service menu).
+// Syncs for one shop run one after another, so the last one always reads the latest
+// data (the setup wizard saves the shop, then the menu, then asks for a sync).
+// Resolves true when the assistant was updated, false when there's nothing to update.
+const promptSyncs = new Map();
+function syncAiPrompt(businessId) {
+  const run = async () => {
+    if (!process.env.VAPI_API_KEY) return false;
+    const [{ data: fullBiz }, { data: services }] = await Promise.all([
+      supabase.from('businesses').select('*').eq('id', businessId).single(),
+      supabase.from('services').select('*').eq('business_id', businessId),
+    ]);
+    if (!fullBiz || !fullBiz.vapi_assistant_id) return false;
+    await rebuildAndPatchVapiPrompt(fullBiz, services || []);
+    return true;
+  };
+  const next = (promptSyncs.get(businessId) || Promise.resolve()).catch(() => {}).then(run);
+  promptSyncs.set(businessId, next);
+  next.catch(() => {}).finally(() => { if (promptSyncs.get(businessId) === next) promptSyncs.delete(businessId); });
+  return next;
+}
+
+// Fire-and-forget version for saves that shouldn't wait on Vapi
+function syncAiPromptLater(businessId, why) {
+  syncAiPrompt(businessId).catch(err => console.error(`Vapi prompt sync after ${why} failed (non-fatal):`, err.message));
+}
 
 // Normalise a raw team_members/barbers value to [{name, role, calendarId}]
 function normalizeTeamMembers(raw) {
@@ -125,19 +152,7 @@ router.put('/api/business', async (req, res) => {
 
     // Fire-and-forget Vapi prompt rebuild if any Vapi-relevant field changed
     const needsVapiSync = Object.keys(updates).some(f => VAPI_PROMPT_FIELDS.has(f));
-    if (needsVapiSync) {
-      (async () => {
-        try {
-          const [{ data: fullBiz }, { data: services }] = await Promise.all([
-            supabase.from('businesses').select('*').eq('id', req.business.id).single(),
-            supabase.from('services').select('*').eq('business_id', req.business.id),
-          ]);
-          if (fullBiz) await rebuildAndPatchVapiPrompt(fullBiz, services || []);
-        } catch (vapiErr) {
-          console.error('Vapi prompt sync failed (non-fatal):', vapiErr.message);
-        }
-      })();
-    }
+    if (needsVapiSync) syncAiPromptLater(req.business.id, 'business update');
   } catch (err) {
     console.error('PUT /api/business error:', err);
     res.status(500).json({ error: err.message || JSON.stringify(err) });
@@ -654,6 +669,7 @@ router.post('/api/services', async (req, res) => {
 
     if (error) throw error;
     res.status(201).json({ service });
+    syncAiPromptLater(req.business.id, 'service added');
   } catch (err) {
     console.error('POST /api/services error:', err.message);
     res.status(500).json({ error: err.message });
@@ -704,6 +720,7 @@ router.put('/api/services/replace', async (req, res) => {
     }
 
     res.json({ success: true, count: inserted.length, services: inserted });
+    syncAiPromptLater(req.business.id, 'menu replaced');
   } catch (err) {
     console.error('PUT /api/services/replace error:', err.message);
     res.status(500).json({ error: err.message });
@@ -743,6 +760,7 @@ router.put('/api/services/:id', async (req, res) => {
 
     if (error) throw error;
     res.json({ service });
+    syncAiPromptLater(req.business.id, 'service edited');
   } catch (err) {
     console.error('PUT /api/services/:id error:', err.message);
     res.status(500).json({ error: err.message });
@@ -765,6 +783,7 @@ router.delete('/api/services/:id', async (req, res) => {
     const { error } = await supabase.from('services').delete().eq('id', req.params.id);
     if (error) throw error;
     res.json({ success: true });
+    syncAiPromptLater(req.business.id, 'service deleted');
   } catch (err) {
     console.error('DELETE /api/services/:id error:', err.message);
     res.status(500).json({ error: err.message });
@@ -773,6 +792,19 @@ router.delete('/api/services/:id', async (req, res) => {
 
 // PUT /api/services/replace — delete all existing services and insert new list atomically
 
+
+// POST /api/onboarding/complete — the setup wizard has saved the shop and the menu;
+// update the AI receptionist from them now (owner only: not in STAFF_ROUTES).
+router.post('/api/onboarding/complete', async (req, res) => {
+  try {
+    const updated = await syncAiPrompt(req.business.id);
+    console.log(`✅ Onboarding complete for ${req.business.name || req.business.id}: receptionist ${updated ? 'updated' : 'not updated (no assistant)'}`);
+    res.json({ success: true, receptionistUpdated: updated });
+  } catch (err) {
+    console.error('POST /api/onboarding/complete error:', err.message);
+    res.status(502).json({ error: 'Your details are saved, but the AI receptionist could not be updated just now.' });
+  }
+});
 
 // ── Clients ───────────────────────────────────────────────────────────────────
 

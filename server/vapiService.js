@@ -309,76 +309,6 @@ async function createVapiAssistant(business, { services = [], businessHours = nu
   return created.id;
 }
 
-// ── updateVapiAssistant ───────────────────────────────────────────────────────
-// Refreshes the services and barbers sections of an existing assistant's prompt.
-async function updateVapiAssistant(assistantId, business, services, barbers, { businessHours = null } = {}) {
-  let current;
-  try {
-    const res = await axios.get(
-      `${VAPI_BASE}/assistant/${assistantId}`,
-      { headers: vapiHeaders(), timeout: 15000 }
-    );
-    current = res.data;
-  } catch (err) {
-    throw new Error(vapiError(err));
-  }
-
-  const messages = (current.model && current.model.messages) || [];
-  const sysMsgIndex = messages.findIndex(m => m.role === 'system');
-  let systemPrompt = sysMsgIndex >= 0 ? messages[sysMsgIndex].content : '';
-
-  if (services && services.length > 0) {
-    const serviceLines = formatServices(services);
-    const servicesBlock = `SERVICES:\n${serviceLines}`;
-    if (systemPrompt.includes('SERVICES:')) {
-      systemPrompt = systemPrompt.replace(/SERVICES:[\s\S]*?(?=\n[A-Z]{2,}:|$)/, servicesBlock + '\n');
-    } else {
-      systemPrompt += `\n\n${servicesBlock}`;
-    }
-  }
-
-  // Update OPENING HOURS block if businessHours provided
-  if (businessHours !== null) {
-    const { formatBusinessHours } = require('./vapiHelpers');
-    const hoursBlock = `OPENING HOURS:\n${formatBusinessHours(businessHours)}`;
-    if (systemPrompt.includes('OPENING HOURS:')) {
-      systemPrompt = systemPrompt.replace(/OPENING HOURS:[\s\S]*?(?=\n[A-Z]{2,}[\s\w]*:|$)/, hoursBlock + '\n');
-    } else {
-      systemPrompt += `\n\n${hoursBlock}`;
-    }
-  }
-
-  if (barbers && barbers.length > 0) {
-    const teamBlock = `TEAM MEMBERS:\n${formatTeamMembers(barbers)}`;
-    // Support both old 'TEAM:' header and new 'TEAM MEMBERS:'
-    if (systemPrompt.includes('TEAM MEMBERS:') || systemPrompt.includes('TEAM:')) {
-      systemPrompt = systemPrompt
-        .replace(/TEAM MEMBERS:[\s\S]*?(?=\n[A-Z]{2,}:|$)/, teamBlock + '\n')
-        .replace(/TEAM:[\s\S]*?(?=\n[A-Z]{2,}:|$)/, teamBlock + '\n');
-    } else {
-      systemPrompt += `\n\n${teamBlock}`;
-    }
-  }
-
-  const updatedMessages = [...messages];
-  if (sysMsgIndex >= 0) {
-    updatedMessages[sysMsgIndex] = { ...messages[sysMsgIndex], content: systemPrompt };
-  }
-
-  try {
-    await axios.patch(
-      `${VAPI_BASE}/assistant/${assistantId}`,
-      { model: { ...current.model, messages: updatedMessages } },
-      { headers: vapiHeaders(), timeout: 15000 }
-    );
-  } catch (err) {
-    throw new Error(vapiError(err));
-  }
-
-  console.log(`Vapi assistant updated for ${business.name}`);
-  return true;
-}
-
 // ── attachPhoneNumber ─────────────────────────────────────────────────────────
 // Registers a Twilio number in Vapi and links it to the assistant, so calls to
 // the number are answered. Vapi points the Twilio number at its inbound handler.
@@ -489,4 +419,4 @@ async function syncToolDefinitions() {
   console.log('Vapi tool definitions updated');
 }
 
-module.exports = { webhookServer, createVapiAssistant, updateVapiAssistant, deleteVapiAssistant, buildSystemPrompt, rebuildAndPatchVapiPrompt, ensureAvailabilityTool, ensureServiceTool, syncToolDefinitions, attachPhoneNumber, greetingFor, AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL, LEGACY_BOOKING_TOOL_ID };
+module.exports = { webhookServer, createVapiAssistant, deleteVapiAssistant, buildSystemPrompt, rebuildAndPatchVapiPrompt, ensureAvailabilityTool, ensureServiceTool, syncToolDefinitions, attachPhoneNumber, greetingFor, AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL, LEGACY_BOOKING_TOOL_ID };

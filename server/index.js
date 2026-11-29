@@ -33,7 +33,7 @@ const { createBusiness } = require('./signupService');
 const { validateSignup } = require('./signupValidation');
 const bcrypt = require('bcryptjs');
 const { provisionPhoneNumber, releasePhoneNumber } = require('./twilioProvisioningService');
-const { createVapiAssistant, updateVapiAssistant, attachPhoneNumber } = require('./vapiService');
+const { createVapiAssistant, attachPhoneNumber } = require('./vapiService');
 const cookieParser = require('cookie-parser');
 const session = require('express-session');
 const dashboardRoutes = require('./dashboardRoutes');
@@ -766,38 +766,6 @@ p{color:#6b7280;line-height:1.6;}</style></head>
 </div></body></html>`);
 });
 
-
-// ── POST /onboarding/complete ────────────────────────────────────────────────
-// Called by the dashboard after the onboarding wizard finishes.
-// Updates the Vapi assistant with the finalised services and barbers.
-const authMiddlewareFn = require('./authMiddleware');
-app.post('/onboarding/complete', authMiddlewareFn, async (req, res) => {
-  try {
-    const businessId = req.business.id;
-    const { services, barbers, timezone, supported_languages } = req.body;
-
-    const { data: business } = await supabase
-      .from('businesses')
-      .select('id, name, vapi_assistant_id, supported_languages, timezone')
-      .eq('id', businessId)
-      .single();
-
-    if (!business) return res.status(404).json({ error: 'Business not found' });
-
-    if (business.vapi_assistant_id) {
-      const merged = { ...business, timezone: timezone || business.timezone, supported_languages: supported_languages || business.supported_languages };
-      await updateVapiAssistant(business.vapi_assistant_id, merged, services || [], barbers || []);
-      console.log(`✅ Onboarding complete for ${business.name} — Vapi assistant updated`);
-    } else {
-      console.warn(`⚠️  Onboarding complete for ${business.name} — no Vapi assistant ID on record, skipping update`);
-    }
-
-    res.json({ success: true });
-  } catch (err) {
-    console.error('POST /onboarding/complete error:', err);
-    res.status(500).json({ error: err.message });
-  }
-});
 
 // ── Walk-in Queue (public) ────────────────────────────────────────────────────
 // GET /q/:businessId — mobile form for customers to join the queue

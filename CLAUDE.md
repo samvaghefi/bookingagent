@@ -71,6 +71,7 @@ Sam's Barbershop, Toronto
 - Tool descriptions live in code: scripts/sync-vapi-assistants.js runs syncToolDefinitions() (checkAvailability, lookupService, saveCallerDetails, bookAppointment) before rebuilding prompts. Use --business <id> to roll out one shop at a time
 - Spoken numbers: use spokenDuration()/spokenPrice() from vapiHelpers.js in anything the AI says ("one hour and thirty minutes", "sixty-eight dollars"). Never "min"/"mins": TTS reads them literally
 - Roll prompt/tool changes out to existing assistants: node scripts/sync-vapi-assistants.js [--dry-run] [--business <id>]
+- Dashboard saves keep the prompt current: syncAiPrompt(businessId) in dashboardRoutes.js (rebuildAndPatchVapiPrompt from the saved shop + services; syncs for one shop run one after another so the last reads the latest data). Fired after PUT /api/business (VAPI_PROMPT_FIELDS, incl. timezone) and every service add/edit/delete/replace. The setup wizard ends with POST /api/onboarding/complete (owner only), which awaits a sync and returns { receptionistUpdated }; on a Vapi error it answers 502 and the wizard stays open with a message. The old regex patcher updateVapiAssistant and the unauthenticated POST /onboarding/complete were removed 2026-11-29
 - {{currentDateTime}} in vapi-system-prompt.txt is replaced by buildSystemPrompt() with Vapi's {{"now" | date: "...", "<tz>"}} (Vapi has no currentDateTime variable; it rendered blank)
 - Tool ID: 97f86d72-3fc7-44bd-82f1-9b76b270023e
 - Tool name: bookAppointment

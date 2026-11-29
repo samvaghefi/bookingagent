@@ -26,7 +26,7 @@ const DENIED = [
   'POST /api/bookings/b1/no-show', 'POST /api/bookings/b1/waive-deposit',
   // tricks
   'DELETE /api/bookings', 'PUT /api/bookings', 'PUT /api/bookings/b1/status', 'DELETE /api/bookings/b1', 'GET /api/bookings/b1/cancel/x', 'GET /api/clients/c1/export',
-  'POST /api/bookings/b1/status/../../billing/cancel', 'GET /api/businessx', 'POST /onboarding/complete',
+  'POST /api/bookings/b1/status/../../billing/cancel', 'GET /api/businessx', 'POST /onboarding/complete', 'POST /api/onboarding/complete',
 ];
 
 test.each(ALLOWED)('staff may: %s', r => {

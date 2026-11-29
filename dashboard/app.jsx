@@ -3829,13 +3829,13 @@ function OnboardingPage({ go }) {
         }),
       });
       await api('/api/services/replace', { method: 'PUT', body: JSON.stringify({ services: data.services }) });
+      // Everything is saved by now; this updates the AI receptionist from it
       try {
-        await apiFetch('/onboarding/complete', {
-          method: 'POST',
-          body: JSON.stringify({ services: data.services, barbers: data.barbers, timezone: data.timezone, supported_languages: data.supported_languages }),
-        });
+        await api('/api/onboarding/complete', { method: 'POST', body: '{}' });
       } catch (vapiErr) {
-        console.warn('Receptionist update failed (non-fatal):', vapiErr);
+        console.warn('Receptionist update failed:', vapiErr);
+        setStepError('Your details are saved, but the AI receptionist could not be updated just now. Try Finish again in a minute.');
+        return;
       }
       go('home');
     } catch (err) {
