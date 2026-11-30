@@ -493,9 +493,12 @@ function adminPage({ email }) {
         '<p class="muted" style="margin:6px 0 0">Caller ' + esc(c.caller || 'unknown') + ' · Vapi ended reason: ' + esc(c.endedReason || '–') + '</p>' +
         (b ? '<p style="margin:8px 0 0">Booked: <strong>' + esc(b.customer || '') + '</strong>, ' + esc(b.service || '') + ', ' + esc(b.date || '') + ' ' + esc((b.time || '').slice(0, 5)) + (b.status ? ' (' + esc(b.status) + ')' : '') + '</p>' : '') +
         (c.summary ? '<p style="margin:8px 0 0">' + esc(c.summary) + '</p>' : '') +
-        (c.recordingUrl ? '<audio controls preload="none" style="width:100%;margin-top:10px" src="' + esc(c.recordingUrl) + '"></audio>' : '') +
+        (c.hasRecording ? '<audio id="callAudio" controls preload="none" style="width:100%;margin-top:10px" src="/admin/calls/' + encodeURIComponent(c.id) + '/recording"></audio>' +
+          '<p class="hint" id="audioNote" style="margin:4px 0 0"><a href="/admin/calls/' + encodeURIComponent(c.id) + '/recording?download=1">Download recording (.wav)</a></p>' : '') +
         (c.transcript ? '<div class="transcript">' + esc(c.transcript) + '</div>' : '<p class="muted" style="margin-top:10px">No transcript for this call. Calls before Nov 27, 2026 weren’t saved, and Vapi only keeps 14 days.</p>') +
         '</div>';
+      const audio = $('#callAudio');
+      if (audio) audio.addEventListener('error', () => { $('#audioNote').textContent = 'This recording can’t be played. Vapi keeps recordings for 14 days, so older calls only have the transcript.'; });
     } catch (err) {
       box.innerHTML = '<div class="notice warn">' + esc(err.message) + '</div>';
     }

@@ -5,12 +5,18 @@
  * so problems show up before a shop notices.
  *
  *   GET /admin/api/calls?period=…   calls in the period (no transcripts), newest first
- *   GET /admin/api/calls/:id        one call: transcript, summary, recording, booking
+ *   GET /admin/api/calls/:id        one call: transcript, summary, booking
+ *   GET /admin/calls/:id/recording  play (302 to a short-lived link) or ?download=1
+ *
+ * Recordings sit in Vapi's private storage: the URL saved in call_log can't be
+ * opened. Vapi's GET /call/:id/mono-recording (API key) answers with a signed link
+ * that expires, so we ask for a fresh one each time. Gone once Vapi drops the call.
  *
  * Transcripts come from call_log (filled by the end-of-call-report webhook and
  * callLog.syncFromVapi); Vapi itself deletes calls after 14 days.
  */
 
+const axios = require('axios');
 const { createClient } = require('@supabase/supabase-js');
 const { resolvePeriod, shopKind } = require('./adminStats');
 const { syncFromVapi } = require('./callLog');
@@ -106,8 +112,7 @@ async function loadCall(id) {
     outcome: classifyCall(row, new Set(booking ? [row.call_id] : [])),
     summary: row.summary || null,
     transcript: row.transcript || null,
-    // Only Vapi's own storage links, so the console never points at an arbitrary address
-    recordingUrl: /^https:\/\/[a-z0-9.-]+\.(vapi\.ai|amazonaws\.com|cloudflarestorage\.com)\//i.test(row.recording_url || '') ? row.recording_url : null,
+    hasRecording: !!row.recording_url,
     booking: booking && {
       customer: booking.customer_name, service: (booking.service_ids || []).join(' + '),
       date: booking.appointment_date, time: booking.appointment_time, status: booking.status,
@@ -116,7 +121,45 @@ async function loadCall(id) {
   };
 }
 
+// A fresh signed link to the call's recording, or null if Vapi doesn't have it
+async function signedRecordingUrl(callId) {
+  if (!process.env.VAPI_API_KEY) return null;
+  const res = await axios.get(`https://api.vapi.ai/call/${encodeURIComponent(callId)}/mono-recording`, {
+    headers: { Authorization: `Bearer ${process.env.VAPI_API_KEY}` },
+    maxRedirects: 0, validateStatus: () => true, timeout: 15000,
+  });
+  const loc = res.headers && res.headers.location;
+  if (res.status >= 300 && res.status < 400 && /^https:\/\//.test(loc || '')) return loc;
+  if (res.status === 404) return null;
+  throw new Error(`Vapi answered ${res.status}`);
+}
+
 function mountCallRoutes(router, requireAdmin) {
+  router.get('/admin/calls/:id/recording', requireAdmin, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const id = req.params.id;
+    if (!/^[\w-]{6,80}$/.test(id)) return res.status(404).send('Recording not found.');
+    try {
+      // Only calls we logged, so this can't be used to fetch anything else from Vapi
+      const { data: row, error } = await supabase.from('call_log').select('call_id, started_at').eq('call_id', id).maybeSingle();
+      if (error) throw error;
+      if (!row) return res.status(404).send('Recording not found.');
+      const url = await signedRecordingUrl(id);
+      if (!url) return res.status(404).send('Vapi no longer has this recording (it keeps calls for 14 days).');
+      if (req.query.download !== '1') return res.redirect(302, url);
+      const file = await axios.get(url, { responseType: 'stream', timeout: 60000 });
+      const day = String(row.started_at || '').slice(0, 10);
+      res.set('Content-Type', 'audio/wav');
+      if (file.headers['content-length']) res.set('Content-Length', file.headers['content-length']);
+      res.set('Content-Disposition', `attachment; filename="bimbly-call-${day}-${id.slice(0, 8)}.wav"`);
+      file.data.on('error', () => res.destroy());
+      file.data.pipe(res);
+    } catch (err) {
+      console.error('GET /admin/calls/:id/recording error:', err.message);
+      if (!res.headersSent) res.status(502).send('Couldn’t get the recording from Vapi. Try again in a minute.');
+    }
+  });
+
   router.get('/admin/api/calls', requireAdmin, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
@@ -141,4 +184,4 @@ function mountCallRoutes(router, requireAdmin) {
   });
 }
 
-module.exports = { mountCallRoutes, classifyCall, loadCalls, loadCall, OUTCOMES };
+module.exports = { mountCallRoutes, classifyCall, loadCalls, loadCall, signedRecordingUrl, OUTCOMES };
