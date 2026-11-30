@@ -34,6 +34,9 @@ function toRow(src, assistantToBusiness = {}) {
   let seconds = num(src.durationSeconds);
   if (!seconds && startedAt && endedAt) seconds = Math.max(0, (new Date(endedAt) - new Date(startedAt)) / 1000);
   const breakdown = src.costBreakdown || call.costBreakdown || null;
+  const artifact = src.artifact || call.artifact || {};
+  const analysis = src.analysis || call.analysis || {};
+  const text = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
   return {
     call_id: id,
     business_id: assistantToBusiness[assistantId] || null,
@@ -45,6 +48,9 @@ function toRow(src, assistantToBusiness = {}) {
     ended_reason: src.endedReason || call.endedReason || null,
     vapi_cost_usd: num(src.cost != null ? src.cost : call.cost) || num(breakdown && breakdown.total),
     cost_breakdown: breakdown,
+    transcript: text(artifact.transcript) || text(src.transcript) || text(call.transcript),
+    summary: text(analysis.summary) || text(src.summary) || text(call.summary),
+    recording_url: text(artifact.recordingUrl) || text(src.recordingUrl) || text(call.recordingUrl),
     updated_at: new Date().toISOString(),
   };
 }
@@ -70,7 +76,8 @@ async function recordCall(message, businessId) {
 
 // Pull ended calls from Vapi since the newest one in the log (Vapi keeps about 14 days).
 // Returns how many rows were written. Throttled unless force.
-async function syncFromVapi({ force = false, maxPages = 10 } = {}) {
+// backfill: look back the whole 13 days Vapi keeps (fills transcripts on older rows)
+async function syncFromVapi({ force = false, maxPages = 10, backfill = false } = {}) {
   if (!process.env.VAPI_API_KEY) return 0;
   if (!force && Date.now() - lastSync < SYNC_EVERY_MS) return 0;
   lastSync = Date.now();
@@ -78,7 +85,7 @@ async function syncFromVapi({ force = false, maxPages = 10 } = {}) {
   const { data: newest } = await supabase.from('call_log').select('started_at').order('started_at', { ascending: false }).limit(1);
   // Vapi's plan keeps only 14 days of call history (older dates are a 400), so never look further back
   const earliest = Date.now() - VAPI_HISTORY_DAYS * 24 * 60 * 60 * 1000;
-  const fromNewest = newest && newest[0] && newest[0].started_at
+  const fromNewest = !backfill && newest && newest[0] && newest[0].started_at
     ? new Date(newest[0].started_at).getTime() - 60 * 60 * 1000 // overlap an hour: late cost updates
     : earliest;
   const since = new Date(Math.max(earliest, fromNewest));

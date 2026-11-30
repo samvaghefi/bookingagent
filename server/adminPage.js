@@ -13,7 +13,7 @@ const CSS = `
   .top .auth-logo { margin: 0; }
   .top .who { font-size: .9375rem; color: var(--graphite-2); display: flex; gap: 14px; align-items: center; }
   .bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 18px; }
-  .tabs { display: flex; gap: 4px; background: var(--tint); border: 1px solid var(--rule); border-radius: 8px; padding: 4px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; background: var(--tint); border: 1px solid var(--rule); border-radius: 8px; padding: 4px; }
   .tabs button { all: unset; cursor: pointer; padding: 8px 14px; border-radius: 6px; font-weight: 700; font-size: .9375rem; color: var(--graphite-2); }
   .tabs button[aria-selected=true] { background: var(--sheet); color: var(--ink-deep); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
   .tabs button:focus-visible { outline: 3px solid var(--ink); }
@@ -56,6 +56,30 @@ const CSS = `
   .breakdown { text-align: left; font-size: .8125rem; color: var(--graphite-2); margin-top: 6px; line-height: 1.6; }
   .muted { color: var(--graphite-2); font-size: .9375rem; }
   [hidden] { display: none !important; }
+  .filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin-bottom: 12px; }
+  .filters label { display: flex; flex-direction: column; gap: 4px; font-size: .8125rem; font-weight: 700; color: var(--graphite-2); }
+  .filters input[type=search] { font: inherit; font-size: .9375rem; padding: 8px 10px; border: 1px solid var(--rule-strong); border-radius: 6px; background: var(--sheet); color: var(--graphite); width: min(300px, 100%); }
+  .filters .count { font-size: .875rem; color: var(--graphite-2); margin-left: auto; align-self: center; }
+  .att { list-style: none; margin: 0; padding: 0; }
+  .att li { display: flex; gap: 10px; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--rule); }
+  .att li:first-child { border-top: 0; padding-top: 0; }
+  .att .who { font-weight: 700; min-width: 180px; }
+  .flag { display: block; font-size: .8125rem; margin-top: 3px; white-space: normal; max-width: 340px; }
+  .flag.urgent { color: #B4261A; } .flag.warn { color: #8A5A00; } .flag.info { color: var(--graphite-2); }
+  .flag::before { content: '● '; }
+  .pill.urgent2 { background: #FDECEA; border-color: #F2B8B0; color: #B4261A; }
+  .pill.warn { background: #FFF6E0; border-color: #EBCB7A; color: #6B4B00; }
+  .o-booked { background: #EAF6EF; border-color: #A9D8BB; color: #1F5E37; }
+  .o-no_booking { } .o-hung_up, .o-silence { background: #FFF6E0; border-color: #EBCB7A; color: #6B4B00; }
+  .o-error { background: #FDECEA; border-color: #F2B8B0; color: #B4261A; }
+  #ctiles { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  #calls th:nth-child(2), #calls td:nth-child(2) { text-align: left; }
+  .tile.pick { cursor: pointer; } .tile.pick[aria-pressed=true] { border-color: var(--ink-deep); box-shadow: inset 0 0 0 1px var(--ink-deep); }
+  #calls td.sum { white-space: normal; text-align: left; min-width: 260px; max-width: 520px; color: var(--graphite-2); font-size: .875rem; }
+  #calls tbody tr { cursor: pointer; } #calls tbody tr:hover td { background: var(--tint); }
+  #calls tr[aria-selected=true] td { background: var(--ink-soft); }
+  .callview { margin-top: 12px; }
+  .transcript { white-space: pre-wrap; font-size: .9375rem; line-height: 1.6; max-height: 60vh; overflow-y: auto; background: var(--tint); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px; margin-top: 10px; }
   .rbar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 12px; }
   .rbtn { font: inherit; font-weight: 700; font-size: .9375rem; padding: 9px 16px; border-radius: 6px; border: 1px solid var(--ink-deep); background: var(--ink-deep); color: #fff; cursor: pointer; }
   .rbtn:disabled { opacity: .55; cursor: default; }
@@ -86,6 +110,7 @@ function adminPage({ email }) {
     <div class="tabs" role="tablist">
       <button role="tab" aria-selected="true" data-tab="overview">Overview</button>
       <button role="tab" aria-selected="false" data-tab="shops">Shops</button>
+      <button role="tab" aria-selected="false" data-tab="calls">Calls</button>
       <button role="tab" aria-selected="false" data-tab="calc">Pricing calculator</button>
       <button role="tab" aria-selected="false" data-tab="research">Market research</button>
     </div>
@@ -99,9 +124,39 @@ function adminPage({ email }) {
 
   <section id="tab-overview" role="tabpanel"></section>
   <section id="tab-shops" role="tabpanel" hidden>
-    <label class="muted" style="display:inline-flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" id="showAll"> Show demo, test and unfinished shops</label>
+    <div class="filters" role="search">
+      <label>Search<input type="search" id="shopQ" placeholder="Shop name or email"></label>
+      <label>Show<select id="shopShow">
+        <option value="customers">Customers</option><option value="attention">Needs attention</option>
+        <option value="trial">On trial</option><option value="paying">Paying</option>
+        <option value="unfinished">Signup not finished</option><option value="test">Test shops</option>
+        <option value="demo">Demo shops</option><option value="all">All shops</option>
+      </select></label>
+      <label>Plan<select id="shopPlan"><option value="">Any plan</option><option>Solo</option><option>Starter</option><option>Pro</option></select></label>
+      <label>Sort by<select id="shopSort">
+        <option value="">Revenue</option><option value="profit">Profit</option><option value="calls">Calls</option>
+        <option value="bookings">Bookings</option><option value="fromBimbly">New customers from Bimbly</option>
+        <option value="newest">Newest signup</option><option value="active">Last active</option><option value="name">Name</option>
+      </select></label>
+      <span class="count" id="shopCount"></span>
+    </div>
     <div class="scroll"><table id="shops"></table></div>
-    <p class="hint">Costs: Vapi (exact per call) + Twilio call minutes + texts (Twilio's price) + phone number + Stripe fees. Revenue is what Stripe actually charged in the period. "From Bimbly" = customers whose first booking at the shop was an AI call or online. Cancelled bookings aren't counted.</p>
+    <p class="hint">Costs: Vapi (exact per call) + Twilio call minutes + texts (Twilio's price) + phone number + Stripe fees. Revenue is what Stripe actually charged in the period. Cancelled bookings aren't counted.</p>
+    <p class="hint"><strong>New customers from Bimbly</strong>: people who had never booked at this shop before and whose first booking came from Bimbly (the AI answering a call, or the online booking page), counted when that first booking was made in the chosen period. Bookings the shop added by hand and walk-ins don't count. The smaller "all time" number is the same count since the shop joined. It shows the new business Bimbly brought the shop, the number to quote when a shop asks if it's worth it.</p>
+  </section>
+  <section id="tab-calls" role="tabpanel" hidden>
+    <div id="cmsgs"></div>
+    <div class="grid" id="ctiles"></div>
+    <div class="filters" style="margin-top:14px" role="search">
+      <label>Search<input type="search" id="callQ" placeholder="What was said, or caller number"></label>
+      <label>Shop<select id="callShop"><option value="">All shops</option></select></label>
+      <label>Ended<select id="callOutcome"><option value="">Any way</option></select></label>
+      <label style="flex-direction:row;align-items:center;gap:8px;font-weight:400"><input type="checkbox" id="callCustomers"> Customers' shops only</label>
+      <span class="count" id="callCount"></span>
+    </div>
+    <div class="scroll"><table id="calls"></table></div>
+    <div id="callView" class="callview"></div>
+    <p class="hint">Hung up early = under 20 seconds. Went silent = Vapi ended the call after nobody spoke. No booking = a normal call that didn't book (often a question about prices or hours). Transcripts go back to Nov 27, 2026; Vapi deletes its own copy after 14 days, so older calls have none.</p>
   </section>
   <section id="tab-calc" role="tabpanel" hidden></section>
   <section id="tab-research" role="tabpanel" hidden>
@@ -138,18 +193,25 @@ function adminPage({ email }) {
   document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
   function showTab(t) {
     document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
-    ['overview', 'shops', 'calc', 'research'].forEach(x => { $('#tab-' + x).hidden = x !== t; });
+    ['overview', 'shops', 'calls', 'calc', 'research'].forEach(x => { $('#tab-' + x).hidden = x !== t; });
     $('#periodWrap').hidden = t === 'research';
     $('#mainStatus').hidden = t === 'research';
     store.set('admin.tab', t);
     if (t === 'research' && !reports) loadReports();
+    if (t === 'calls' && !callData) loadCalls();
   }
+  let callData = null;
   let reports = null;
 
   $('#period').value = store.get('admin.period') || 'this_month';
-  $('#period').addEventListener('change', () => { store.set('admin.period', $('#period').value); load(); });
-  $('#showAll').checked = store.get('admin.showAll') === '1';
-  $('#showAll').addEventListener('change', () => { store.set('admin.showAll', $('#showAll').checked ? '1' : '0'); renderShops(); });
+  $('#period').addEventListener('change', () => { store.set('admin.period', $('#period').value); load(); callData = null; if (!$('#tab-calls').hidden) loadCalls(); });
+  const shopFilters = { shopQ: 'admin.shopQ', shopShow: 'admin.shopShow', shopPlan: 'admin.shopPlan', shopSort: 'admin.shopSort' };
+  Object.entries(shopFilters).forEach(([id, key]) => {
+    const el = $('#' + id);
+    const saved = store.get(key);
+    if (saved != null && (el.tagName !== 'SELECT' || [...el.options].some(o => o.value === saved))) el.value = saved;
+    el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => { store.set(key, el.value); renderShops(); });
+  });
 
   async function load() {
     $('#loading').hidden = false;
@@ -210,7 +272,17 @@ function adminPage({ email }) {
     const t = report.totals;
     const b = t.bookings, bt = b.ai_call + b.online + b.shop + b.walk_in;
     const days = report.daily;
-    $('#tab-overview').innerHTML =
+    const flagged = report.shops.filter(s => s.attention && s.attention.length);
+    const rank = { urgent: 0, warn: 1, info: 2 };
+    flagged.sort((a, b) => rank[a.attention[0].level] - rank[b.attention[0].level]);
+    const attention = '<h2 style="margin-top:0">Needs attention</h2><div class="card2" style="margin-bottom:8px">' + (flagged.length
+      ? '<ul class="att">' + flagged.map(s => '<li><span class="who">' + esc(s.name) + '</span><span>' +
+          s.attention.map(a => '<span class="flag ' + a.level + '" style="max-width:none">' + esc(a.text) + '</span>').join('') + '</span></li>').join('') + '</ul>' +
+        '<p class="hint" style="margin-top:10px"><button class="linkbtn" id="seeAttention">See these shops in the Shops tab</button></p>'
+      : '<p class="muted" style="margin:0">Nothing needs a look right now: no failed payments, trials ending this week, missing numbers or drops in calls.</p>') +
+      '</div><p class="hint">Dashboard activity is tracked from Nov 29, 2026, so “hasn’t opened the dashboard” warnings can only appear from mid-December.</p>';
+    $('#tab-overview').innerHTML = attention +
+      '<h2>' + esc(report.period.label) + '</h2>' +
       '<div class="grid">' +
         tile('Revenue', money(t.revenue), report.period.label + ' · charged by Stripe') +
         tile('Costs', money(t.costs), 'Vapi, Twilio, numbers, Stripe fees') +
@@ -229,6 +301,8 @@ function adminPage({ email }) {
         barChart(days.map(d => ({ date: d.date, values: [{ v: d.calls, cls: 'c-calls' }] })), 'Calls answered') +
         barChart(days.map(d => ({ date: d.date, values: [{ v: d.ai_call, cls: 'c-ai' }, { v: d.online, cls: 'c-online' }, { v: d.shop, cls: 'c-shop' }, { v: d.walk_in, cls: 'c-walk' }] })), 'Bookings') +
       '</div>';
+    const see = $('#seeAttention');
+    if (see) see.addEventListener('click', () => { $('#shopShow').value = 'attention'; store.set('admin.shopShow', 'attention'); renderShops(); showTab('shops'); });
   }
 
   function pill(s) {
@@ -238,25 +312,53 @@ function adminPage({ email }) {
 
   function renderShops() {
     if (!report) return;
-    const all = $('#showAll').checked;
-    const list = report.shops.filter(s => all || !s.excluded);
-    const head = '<thead><tr><th>Shop</th><th>Calls</th><th>Booked on call</th><th>Bookings</th><th>From Bimbly</th><th>Clients</th><th>Revenue</th><th>Costs</th><th>Profit</th></tr></thead>';
+    const q = $('#shopQ').value.trim().toLowerCase();
+    const show = $('#shopShow').value, plan = $('#shopPlan').value, sort = $('#shopSort').value;
+    const SHOW = {
+      customers: s => !s.excluded,
+      attention: s => s.attention && s.attention.length,
+      trial: s => s.kind === 'customer' && /^Trial/.test(s.status),
+      paying: s => s.mrr > 0,
+      unfinished: s => s.kind === 'unfinished',
+      test: s => s.kind === 'test',
+      demo: s => s.kind === 'demo',
+      all: () => true,
+    };
+    const SORT = {
+      profit: (a, b) => b.profit - a.profit,
+      calls: (a, b) => b.calls - a.calls,
+      bookings: (a, b) => b.totalBookings - a.totalBookings,
+      fromBimbly: (a, b) => b.newCustomersFromBimbly - a.newCustomersFromBimbly || b.allTimeCustomersFromBimbly - a.allTimeCustomersFromBimbly,
+      newest: (a, b) => String(b.signedUp || '').localeCompare(String(a.signedUp || '')),
+      active: (a, b) => String(b.lastSeenAt || '').localeCompare(String(a.lastSeenAt || '')),
+      name: (a, b) => a.name.localeCompare(b.name),
+    };
+    const list = report.shops
+      .filter(SHOW[show] || SHOW.customers)
+      .filter(s => !plan || s.plan === plan)
+      .filter(s => !q || (s.name + ' ' + (s.email || '')).toLowerCase().includes(q))
+      .slice().sort(SORT[sort] || (() => 0));
+    $('#shopCount').textContent = list.length + ' of ' + report.shops.length + ' shops';
+    const head = '<thead><tr><th>Shop</th><th>Calls</th><th>Booked on call</th><th>Bookings</th><th title="People whose first booking at this shop came from Bimbly (AI call or online booking page)">New customers<br>from Bimbly</th><th>Clients</th><th>Revenue</th><th>Costs</th><th>Profit</th></tr></thead>';
+    const shortDate = iso => new Date(iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' });
     const rows = list.map(s => {
       const b = s.bookings;
       const c = s.costs;
       const toggle = s.kind === 'demo' ? '' : '<button class="linkbtn" data-exclude="' + s.id + '" data-to="' + (!s.adminExclude) + '">' + (s.adminExclude ? 'Count in totals' : 'Leave out of totals') + '</button>';
       return '<tr class="' + (s.excluded ? 'dim' : '') + '">' +
-        '<td><strong>' + esc(s.name) + '</strong> ' + pill(s) + '<span class="cs">' + esc(s.plan) + ' · C$' + s.planPrice + '/mo · ' + esc(s.email || '') + '</span>' + toggle + '</td>' +
+        '<td><strong>' + esc(s.name) + '</strong> ' + pill(s) + '<span class="cs">' + esc(s.plan) + ' · C$' + s.planPrice + '/mo · ' + esc(s.email || '') + '</span>' +
+          '<span class="cs">Signed up ' + (s.signedUp ? shortDate(s.signedUp) : '–') + ' · last active ' + (s.lastSeenAt ? shortDate(s.lastSeenAt) : 'not yet seen') + '</span>' +
+          (s.attention || []).map(a => '<span class="flag ' + a.level + '">' + esc(a.text) + '</span>').join('') + toggle + '</td>' +
         '<td>' + s.calls + '<span class="cs">' + Math.round(s.minutes) + ' min' + (s.calls ? ' · avg ' + s.avgCallMinutes : '') + '</span></td>' +
         '<td>' + pct(s.callsThatBooked, s.calls) + '<span class="cs">' + s.callsThatBooked + ' of ' + s.calls + '</span></td>' +
         '<td>' + s.totalBookings + stackBar(b) + '<span class="cs">AI ' + b.ai_call + ' · online ' + b.online + ' · shop ' + b.shop + ' · walk-in ' + b.walk_in + '</span></td>' +
-        '<td>' + s.newCustomersFromBimbly + '<span class="cs">' + s.allTimeCustomersFromBimbly + ' all time</span></td>' +
+        '<td>' + s.newCustomersFromBimbly + '<span class="cs">' + s.allTimeCustomersFromBimbly + ' since joining</span></td>' +
         '<td>' + s.totalClients + '</td>' +
         '<td>' + money(s.revenue) + '<span class="cs">MRR ' + money(s.mrr, 0) + '</span></td>' +
         '<td><details><summary>' + money(s.totalCost) + '</summary><div class="breakdown">Vapi ' + money(c.vapi) + '<br>Call minutes ' + money(c.callMinutes) + '<br>Texts (' + s.texts + ') ' + money(c.texts) + '<br>Phone number ' + money(c.phoneNumber) + '<br>Stripe fees ' + money(c.stripeFees) + (s.calls ? '<br><strong>Per call ' + money(s.costPerCall) + '</strong>' : '') + '</div></details></td>' +
         '<td>' + signed(s.profit) + '</td></tr>';
     }).join('');
-    $('#shops').innerHTML = head + '<tbody>' + (rows || '<tr><td colspan="9" class="muted">No shops to show.</td></tr>') + '</tbody>';
+    $('#shops').innerHTML = head + '<tbody>' + (rows || '<tr><td colspan="9" class="muted">No shops match. Try "All shops" or clear the search.</td></tr>') + '</tbody>';
     document.querySelectorAll('[data-exclude]').forEach(btn => btn.addEventListener('click', async () => {
       btn.disabled = true;
       const res = await fetch('/admin/api/shops/' + btn.dataset.exclude + '/exclude', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ exclude: btn.dataset.to === 'true' }) });
@@ -307,6 +409,96 @@ function adminPage({ email }) {
         return tile(name + ' · C$' + p, be > 0 ? be.toFixed(1) + ' calls/day' : 'loses money', 'break-even, after Stripe fees, number' + (c.fixed ? ' and fixed costs' : ''));
       }).join('') + '</div>' +
       '<h2>Profit per shop per month</h2><div class="scroll"><table><thead><tr><th>Calls</th>' + plans.map(([n, p]) => '<th>' + n + ' (C$' + p + ')</th>').join('') + '</tr></thead><tbody>' + perDay.map(row).join('') + '</tbody></table></div>';
+  }
+
+  // ── Calls ─────────────────────────────────────────────────────────────
+  let callPick = '';
+  const dur = sec => Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  const when = iso => new Date(iso).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  ['callQ', 'callShop', 'callOutcome', 'callCustomers'].forEach(id => $('#' + id).addEventListener(id === 'callQ' ? 'input' : 'change', () => { if (id === 'callOutcome') callPick = $('#callOutcome').value; renderCalls(); }));
+
+  async function loadCalls() {
+    $('#cmsgs').innerHTML = '<p class="muted">Loading calls…</p>';
+    try {
+      const res = await fetch('/admin/api/calls?period=' + encodeURIComponent($('#period').value), { credentials: 'same-origin' });
+      if (res.status === 401) { location.href = '/admin/login'; return; }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Couldn’t load the calls.');
+      callData = data;
+      $('#cmsgs').innerHTML = (data.warnings || []).map(w => '<div class="notice warn">' + esc(w) + '</div>').join('') +
+        (data.truncated ? '<div class="notice">Showing the newest 2,000 calls. Pick a shorter period to see the rest.</div>' : '');
+      const shops = [...new Map(data.calls.map(c => [c.shop.id || '', c.shop.name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+      const keep = $('#callShop').value;
+      $('#callShop').innerHTML = '<option value="">All shops</option>' + shops.map(([id, n]) => '<option value="' + esc(id) + '">' + esc(n) + '</option>').join('');
+      if (shops.some(([id]) => id === keep)) $('#callShop').value = keep;
+      $('#callOutcome').innerHTML = '<option value="">Any way</option>' + Object.entries(data.outcomes).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('');
+      $('#callOutcome').value = callPick;
+      renderCalls();
+    } catch (err) {
+      $('#cmsgs').innerHTML = '<div class="notice warn">' + esc(err.message) + '</div>';
+    }
+  }
+
+  function filteredCalls() {
+    const q = $('#callQ').value.trim().toLowerCase(), shop = $('#callShop').value, outcome = $('#callOutcome').value, cust = $('#callCustomers').checked;
+    return callData.calls.filter(c => (!shop || (c.shop.id || '') === shop) && (!cust || c.shop.kind === 'customer') &&
+      (!outcome || c.outcome === outcome) && (!q || ((c.summary || '') + ' ' + (c.opening || '') + ' ' + (c.caller || '')).toLowerCase().includes(q)));
+  }
+
+  function renderCalls() {
+    if (!callData) return;
+    const outcome = $('#callOutcome').value;
+    // Tiles count everything but the outcome filter, and pick it when clicked
+    const saved = $('#callOutcome').value; $('#callOutcome').value = '';
+    const base = filteredCalls(); $('#callOutcome').value = saved;
+    const total = base.length;
+    const tileFor = (k, label) => {
+      const n = k ? base.filter(c => c.outcome === k).length : total;
+      return '<div class="tile pick" role="button" tabindex="0" data-pick="' + k + '" aria-pressed="' + (outcome === k) + '"><div class="k">' + label + '</div><div class="v">' + n + '</div><div class="s">' + (k && total ? Math.round(n / total * 100) + '% of calls' : 'in ' + esc(callData.period.label.toLowerCase())) + '</div></div>';
+    };
+    $('#ctiles').innerHTML = tileFor('', 'All calls') + Object.entries(callData.outcomes).map(([k, v]) => tileFor(k, v)).join('');
+    document.querySelectorAll('[data-pick]').forEach(t => {
+      const pick = () => { callPick = $('#callOutcome').value = t.dataset.pick; renderCalls(); };
+      t.addEventListener('click', pick);
+      t.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+    });
+    const list = filteredCalls();
+    $('#callCount').textContent = list.length + ' of ' + callData.calls.length + ' calls';
+    $('#calls').innerHTML = '<thead><tr><th>When</th><th>Shop</th><th>Caller</th><th>Length</th><th>Ended</th><th style="text-align:left">What the call was about</th></tr></thead><tbody>' +
+      (list.map(c => '<tr data-call="' + esc(c.id) + '" tabindex="0">' +
+        '<td>' + esc(when(c.startedAt)) + '</td><td style="text-align:left">' + esc(c.shop.name) + '</td><td>' + esc(c.caller || '–') + '</td><td>' + dur(c.seconds) + '</td>' +
+        '<td><span class="pill o-' + c.outcome + '">' + esc(callData.outcomes[c.outcome]) + '</span></td>' +
+        '<td class="sum">' + (c.summary ? esc(c.summary) : c.opening ? 'Caller: “' + esc(c.opening) + '”' : 'The caller didn’t say anything') + '</td></tr>').join('') ||
+       '<tr><td colspan="6" class="muted">No calls match.</td></tr>') + '</tbody>';
+    document.querySelectorAll('[data-call]').forEach(r => {
+      r.addEventListener('click', () => openCall(r.dataset.call));
+      r.addEventListener('keydown', e => { if (e.key === 'Enter') openCall(r.dataset.call); });
+    });
+  }
+
+  async function openCall(id) {
+    document.querySelectorAll('[data-call]').forEach(r => r.setAttribute('aria-selected', String(r.dataset.call === id)));
+    const box = $('#callView');
+    box.innerHTML = '<div class="card2"><p class="muted">Loading call…</p></div>';
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    try {
+      const res = await fetch('/admin/api/calls/' + encodeURIComponent(id), { credentials: 'same-origin' });
+      if (res.status === 401) { location.href = '/admin/login'; return; }
+      const c = await res.json();
+      if (!res.ok) throw new Error(c.error || 'Couldn’t load this call.');
+      const b = c.booking;
+      box.innerHTML = '<div class="card2">' +
+        '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><strong>' + esc(c.shop.name) + ' · ' + esc(when(c.startedAt)) + ' · ' + dur(c.seconds) + '</strong>' +
+        '<span class="pill o-' + c.outcome + '">' + esc(callData.outcomes[c.outcome]) + '</span></div>' +
+        '<p class="muted" style="margin:6px 0 0">Caller ' + esc(c.caller || 'unknown') + ' · Vapi ended reason: ' + esc(c.endedReason || '–') + '</p>' +
+        (b ? '<p style="margin:8px 0 0">Booked: <strong>' + esc(b.customer || '') + '</strong>, ' + esc(b.service || '') + ', ' + esc(b.date || '') + ' ' + esc((b.time || '').slice(0, 5)) + (b.status ? ' (' + esc(b.status) + ')' : '') + '</p>' : '') +
+        (c.summary ? '<p style="margin:8px 0 0">' + esc(c.summary) + '</p>' : '') +
+        (c.recordingUrl ? '<audio controls preload="none" style="width:100%;margin-top:10px" src="' + esc(c.recordingUrl) + '"></audio>' : '') +
+        (c.transcript ? '<div class="transcript">' + esc(c.transcript) + '</div>' : '<p class="muted" style="margin-top:10px">No transcript for this call. Calls before Nov 27, 2026 weren’t saved, and Vapi only keeps 14 days.</p>') +
+        '</div>';
+    } catch (err) {
+      box.innerHTML = '<div class="notice warn">' + esc(err.message) + '</div>';
+    }
   }
 
   // ── Market research ───────────────────────────────────────────────────

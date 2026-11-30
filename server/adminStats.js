@@ -80,6 +80,48 @@ function statusLabel(biz) {
 }
 
 const round2 = n => Math.round(n * 100) / 100;
+const DAY = 86400000;
+
+/**
+ * Why a shop needs a look, most serious first: [{ level: 'urgent'|'warn'|'info', text }].
+ * Only real customers and unfinished signups; demo and test shops never need attention.
+ * week = { last7, prev7, everCalled }: calls in the last 7 days, the 7 before, any ever.
+ */
+function shopAttention(biz, { week = {}, serviceCount = null, now = new Date() } = {}) {
+  const kind = shopKind(biz);
+  const out = [];
+  const daysAgo = iso => Math.floor((now - new Date(iso)) / DAY);
+  const fmt = iso => DateTime.fromISO(new Date(iso).toISOString()).setZone(TZ).toFormat('LLL d');
+  if (kind === 'unfinished') {
+    out.push({ level: 'info', text: `Started signup ${fmt(biz.created_at)} but didn't finish checkout. Worth a personal email.` });
+    return out;
+  }
+  if (kind !== 'customer') return out;
+
+  const status = biz.subscription_status || '';
+  if (['past_due', 'unpaid'].includes(status)) out.push({ level: 'urgent', text: 'Payment failed. Stripe is retrying the card.' });
+  if (['canceled', 'cancelled'].includes(status)) out.push({ level: 'urgent', text: 'Subscription cancelled.' });
+  if (!biz.twilio_phone) out.push({ level: 'urgent', text: 'No AI phone number, so no calls can reach the receptionist.' });
+  if (['trial', 'trialing'].includes(status) && biz.trial_ends_at) {
+    const left = Math.ceil((new Date(biz.trial_ends_at) - now) / DAY);
+    if (left < 0) out.push({ level: 'urgent', text: `Trial ended ${fmt(biz.trial_ends_at)} but the shop is still on trial. Check Stripe.` });
+    else if (left <= 7) out.push({ level: 'warn', text: `Trial ends ${fmt(biz.trial_ends_at)} (${left === 0 ? 'today' : left === 1 ? 'tomorrow' : `in ${left} days`}).` });
+  }
+  if (serviceCount === 0) out.push({ level: 'warn', text: 'No services on the menu, so the AI can\'t quote or book anything.' });
+
+  const { last7 = 0, prev7 = 0, everCalled = false } = week;
+  const shopAgeDays = biz.created_at ? daysAgo(biz.created_at) : 0;
+  if (prev7 >= 4 && last7 <= prev7 / 2) {
+    out.push({ level: 'warn', text: `Calls down ${Math.round((1 - last7 / prev7) * 100)}%: ${last7} in the last 7 days, ${prev7} the week before.` });
+  } else if (last7 === 0 && everCalled && shopAgeDays >= 14) {
+    out.push({ level: 'warn', text: 'No calls in the last 7 days.' });
+  }
+  if (biz.last_seen_at && daysAgo(biz.last_seen_at) >= 14) {
+    out.push({ level: 'warn', text: `Hasn't opened the dashboard in ${daysAgo(biz.last_seen_at)} days.` });
+  }
+  const rank = { urgent: 0, warn: 1, info: 2 };
+  return out.sort((a, b) => rank[a.level] - rank[b.level]);
+}
 const inRange = (iso, from, to) => !!iso && iso >= from && iso <= to;
 
 /**
@@ -90,10 +132,20 @@ const inRange = (iso, from, to) => !!iso && iso >= from && iso <= to;
  * sms:        { businessId: { count, costUsd } } for the period
  * paid:       { businessId: { grossCad, invoices } } for the period
  */
-function buildReport({ businesses, calls, bookings, clientCounts = {}, sms = {}, paid = {}, period, rates = RATES, now = new Date() }) {
+function buildReport({ businesses, calls, bookings, clientCounts = {}, serviceCounts = null, sms = {}, paid = {}, period, rates = RATES, now = new Date() }) {
   const fx = rates.usdToCad;
   const from = new Date(period.from).toISOString();
   const to = new Date(Math.min(new Date(period.to).getTime(), now.getTime())).toISOString();
+
+  // Last 7 days vs the 7 before, whatever the period (for shop health)
+  const week = {};
+  for (const c of calls || []) {
+    if (!c.business_id) continue;
+    const age = (now - new Date(c.started_at)) / DAY;
+    const w = week[c.business_id] = week[c.business_id] || { last7: 0, prev7: 0, everCalled: true };
+    if (age >= 0 && age < 7) w.last7 += 1;
+    else if (age >= 7 && age < 14) w.prev7 += 1;
+  }
 
   const callsBy = {};
   for (const c of calls || []) {
@@ -176,6 +228,9 @@ function buildReport({ businesses, calls, bookings, clientCounts = {}, sms = {},
       excluded: kind !== 'customer',
       adminExclude: !!biz.admin_exclude,
       signedUp: biz.created_at,
+      lastSeenAt: biz.last_seen_at || null,
+      callsLast7: (week[biz.id] || {}).last7 || 0,
+      attention: shopAttention(biz, { week: week[biz.id], serviceCount: serviceCounts ? (serviceCounts[biz.id] || 0) : null, now }),
       calls: myCalls.length,
       minutes: round2(minutes),
       avgCallMinutes: myCalls.length ? round2(minutes / myCalls.length) : 0,
@@ -248,4 +303,4 @@ function buildReport({ businesses, calls, bookings, clientCounts = {}, sms = {},
   };
 }
 
-module.exports = { buildReport, resolvePeriod, bookingChannel, shopKind, RATES, PERIODS, TZ };
+module.exports = { buildReport, resolvePeriod, bookingChannel, shopKind, shopAttention, RATES, PERIODS, TZ };

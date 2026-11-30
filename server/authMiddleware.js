@@ -30,6 +30,20 @@ const SKIP_PATHS = [
   '/api/businesses',   // legacy internal endpoints (secured at network level)
 ];
 
+// Admin console → shop health: when the shop last used its dashboard (owner or team).
+// At most one write per shop per hour; never blocks or fails a request.
+const SEEN_EVERY_MS = 60 * 60 * 1000;
+const lastSeenWrite = new Map();
+function touchLastSeen(businessId, now = Date.now()) {
+  if (now - (lastSeenWrite.get(businessId) || 0) < SEEN_EVERY_MS) return false;
+  lastSeenWrite.set(businessId, now);
+  Promise.resolve()
+    .then(() => supabase.from('businesses').update({ last_seen_at: new Date(now).toISOString() }).eq('id', businessId))
+    .then(r => { if (r && r.error) throw r.error; })
+    .catch(err => console.error('last_seen_at write failed:', err.message));
+  return true;
+}
+
 async function authMiddleware(req, res, next) {
   const skip = SKIP_PATHS.some(p => req.path === p || req.path.startsWith(p + '/'));
   if (skip || !req.path.startsWith('/api/')) return next();
@@ -81,6 +95,7 @@ async function authMiddleware(req, res, next) {
     }
 
     req.business = business;
+    touchLastSeen(business.id);
     next();
   } catch (err) {
     return res.status(401).json({ error: 'Invalid or expired session' });
@@ -88,3 +103,4 @@ async function authMiddleware(req, res, next) {
 }
 
 module.exports = authMiddleware;
+module.exports.touchLastSeen = touchLastSeen;
