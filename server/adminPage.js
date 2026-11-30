@@ -83,6 +83,22 @@ const CSS = `
   .form { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
   .form label { font-size: .875rem; margin-bottom: 6px; }
   .form .hint { margin-top: 6px; }
+  .fxgrid { display: grid; gap: 12px; grid-template-columns: 2fr 1fr 110px 1fr 1fr; }
+  .fxgrid .fxnote { grid-column: 1 / -1; }
+  .fxgrid label { display: flex; flex-direction: column; gap: 6px; margin: 0; font-size: .875rem; font-weight: 700; color: var(--graphite); }
+  .fxgrid .opt { font-weight: 400; color: var(--graphite-2); }
+  .fxgrid input[type=text], .fxgrid input[type=date] { height: 42px; min-height: 0; padding: 0 12px; font: inherit; font-size: 15px; color: var(--graphite); background: #fff; border: 1.5px solid var(--rule-strong); border-radius: 6px; width: 100%; }
+  .fxgrid input:hover { border-color: #8EA6C2; }
+  .fxgrid input:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(35, 70, 200, 0.16); }
+  .fxgrid [aria-invalid=true] { border-color: var(--stamp-btn); }
+  #fxForm button.rbtn { width: auto; min-height: 0; height: 42px; font-size: 15px; border-radius: 6px; }
+  #fxForm button.rbtn.ghost { border: 1.5px solid var(--rule-strong); }
+  #fxTable td.fxact .linkbtn + .fxdel, #fxTable td.fxact .fxdel .linkbtn + .linkbtn { margin-left: 14px; }
+  .rbtn.ghost { background: var(--sheet); color: var(--graphite); border: 1.5px solid var(--rule-strong); }
+  .rbtn.ghost:hover:not(:disabled) { background: var(--ink-soft); border-color: var(--ink); color: var(--ink-deep); }
+  #fxTable td:first-child, #fxTable th:first-child { text-align: left; }
+  #fxTable td.fxact { text-align: right; white-space: nowrap; }
+  @media (max-width: 760px) { .fxgrid { grid-template-columns: 1fr 1fr; } .fxgrid label:first-child { grid-column: 1 / -1; } #fxTable td.fxact { text-align: left; padding-top: 10px; } }
   .tile .v small { font-size: .55em; font-weight: 700; letter-spacing: 0; color: var(--graphite-2); }
   .filters input[type=search] { min-width: 260px; }
   @media (max-width: 600px) { .form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 10px; } .form label { font-size: .8125rem; } .filters input[type=search] { min-width: 0; } }
@@ -177,6 +193,7 @@ function adminPage({ email }) {
       <button role="tab" aria-selected="true" data-tab="overview">Overview</button>
       <button role="tab" aria-selected="false" data-tab="shops">Shops</button>
       <button role="tab" aria-selected="false" data-tab="calls">Calls</button>
+      <button role="tab" aria-selected="false" data-tab="fixed">Fixed costs</button>
       <button role="tab" aria-selected="false" data-tab="calc">Pricing calculator</button>
       <button role="tab" aria-selected="false" data-tab="research">Market research</button>
     </div>
@@ -225,6 +242,32 @@ function adminPage({ email }) {
     <div id="callView" class="callview"></div>
     <p class="hint">Hung up early = under 20 seconds. Went silent = Vapi ended the call after nobody spoke. No booking = a normal call that didn't book (often a question about prices or hours). Transcripts go back to Nov 27, 2026; Vapi deletes its own copy after 14 days, so older calls have none.</p>
   </section>
+  <section id="tab-fixed" role="tabpanel" hidden>
+    <p class="muted" style="margin-bottom:14px">What running Bimbly costs each month whatever the number of calls: hosting, database, email, your Vapi plan, domain. Per-call costs (Vapi minutes, Twilio, texts, numbers, Stripe fees) are already counted per shop, so don’t add them here.</p>
+    <div class="grid" id="fxTiles"></div>
+    <div id="fxMsgs" style="margin-top:12px"></div>
+    <div class="card2" style="margin-top:12px">
+      <form id="fxForm" novalidate>
+        <h2 id="fxTitle" style="margin:0 0 12px;font-size:1.0625rem">Add a cost</h2>
+        <div class="fxgrid">
+          <label>Name<input type="text" id="fxName" list="fxNames" maxlength="80" placeholder="e.g. Render" autocomplete="off" required></label>
+          <label>Per month<input type="number" id="fxAmount" min="0" max="100000" step="0.01" inputmode="decimal" placeholder="0.00" required></label>
+          <label>Currency<select id="fxCurrency"><option>CAD</option><option>USD</option></select></label>
+          <label>Paying since<input type="date" id="fxStart" required></label>
+          <label><span>Stopped paying <span class="opt">(optional)</span></span><input type="date" id="fxEnd"></label>
+          <label class="fxnote"><span>Note <span class="opt">(optional)</span></span><input type="text" id="fxNote" maxlength="200" placeholder="e.g. Starter plan, billed in USD" autocomplete="off"></label>
+        </div>
+        <datalist id="fxNames"><option>Render</option><option>Supabase</option><option>SendGrid</option><option>Vapi plan</option><option>Domain (GoDaddy)</option><option>Google Workspace</option><option>Twilio account</option><option>Anthropic API</option></datalist>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px">
+          <button type="submit" class="rbtn" id="fxSave">Add cost</button>
+          <button type="button" class="rbtn ghost" id="fxCancel" hidden>Cancel</button>
+          <span class="hint" id="fxStatus" role="status" aria-live="polite" style="margin:0"></span>
+        </div>
+      </form>
+    </div>
+    <div class="scroll" style="margin-top:12px"><table id="fxTable" class="cards"></table></div>
+    <p class="hint">USD costs are converted at <span id="fxRate">today’s rate</span>. Each cost counts only for the days you paid it, so “Last month” and “All time” stay right after you start or stop a service. Overview’s Costs and Profit include these.</p>
+  </section>
   <section id="tab-calc" role="tabpanel" hidden></section>
   <section id="tab-research" role="tabpanel" hidden>
     <div class="rbar">
@@ -260,14 +303,16 @@ function adminPage({ email }) {
   document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
   function showTab(t) {
     document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
-    ['overview', 'shops', 'calls', 'calc', 'research'].forEach(x => { $('#tab-' + x).hidden = x !== t; });
+    ['overview', 'shops', 'calls', 'fixed', 'calc', 'research'].forEach(x => { $('#tab-' + x).hidden = x !== t; });
     $('#periodWrap').hidden = t === 'research';
     $('#mainStatus').hidden = t === 'research';
     store.set('admin.tab', t);
     if (t === 'research' && !reports) loadReports();
     if (t === 'calls' && !callData) loadCalls();
+    if (t === 'fixed' && !fxCosts) loadFixed();
   }
   let callData = null;
+  let fxCosts = null, fxEditing = null;
   let reports = null;
 
   $('#period').value = store.get('admin.period') || 'this_month';
@@ -289,7 +334,7 @@ function adminPage({ email }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Couldn’t load the numbers.');
       report = data;
-      renderMsgs(); renderOverview(); renderShops(); renderCalc();
+      renderMsgs(); renderOverview(); renderShops(); renderCalc(); renderFixed();
     } catch (err) {
       $('#msgs').innerHTML = '<div class="notice warn">' + esc(err.message) + '</div>';
     } finally { $('#loading').hidden = true; }
@@ -352,8 +397,8 @@ function adminPage({ email }) {
       '<h2>' + esc(report.period.label) + '</h2>' +
       '<div class="grid">' +
         tile('Revenue', money(t.revenue), report.period.label + ' · charged by Stripe') +
-        tile('Costs', money(t.costs), 'Vapi, Twilio, numbers, Stripe fees') +
-        tile('Profit', signed(t.profit), t.revenue ? Math.round(t.profit / t.revenue * 100) + '% margin' : 'no revenue yet') +
+        tile('Costs', money(t.costs), t.fixedCosts ? money(t.shopCosts) + ' per-shop costs + ' + money(t.fixedCosts) + ' fixed' : 'Vapi, Twilio, numbers, Stripe fees · <button class="linkbtn" data-goto="fixed">add fixed costs</button>') +
+        tile('Profit', signed(t.profit), (t.revenue ? Math.round(t.profit / t.revenue * 100) + '% margin' : 'no revenue yet') + (t.fixedCosts ? ' · after fixed costs' : '')) +
         tile('MRR', money(t.mrr, 0), t.payingShops + ' paying · ' + t.trialShops + ' on trial') +
       '</div><div class="grid" style="margin-top:12px">' +
         tile('Calls answered', t.calls.toLocaleString(), Math.round(t.minutes) + ' min' + (t.calls ? ' · avg ' + (t.minutes / t.calls).toFixed(1) + ' min' : '')) +
@@ -368,6 +413,7 @@ function adminPage({ email }) {
         barChart(days.map(d => ({ date: d.date, values: [{ v: d.calls, cls: 'c-calls' }] })), 'Calls answered') +
         barChart(days.map(d => ({ date: d.date, values: [{ v: d.ai_call, cls: 'c-ai' }, { v: d.online, cls: 'c-online' }, { v: d.shop, cls: 'c-shop' }, { v: d.walk_in, cls: 'c-walk' }] })), 'Bookings') +
       '</div>';
+    document.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => showTab(b.dataset.goto)));
     const see = $('#seeAttention');
     if (see) see.addEventListener('click', () => { $('#shopShow').value = 'attention'; store.set('admin.shopShow', 'attention'); renderShops(); showTab('shops'); });
   }
@@ -441,24 +487,27 @@ function adminPage({ email }) {
     ['bookRate', 'Calls that end in a booking (%)', 'Each booking sends a confirmation and a reminder text.', 1],
     ['textCost', 'Cost per text (C$)', 'From your real texts (Twilio, incl. carrier fees). Long texts are billed as 2–3 parts.', 0.001],
     ['numberCost', 'Phone number per shop (C$/month)', '', 0.01],
-    ['fixed', 'Your fixed costs (C$/month)', 'Render, Supabase, SendGrid, Vapi plan… split across shops below.', 1],
+    ['fixed', 'Your fixed costs (C$/month)', 'From the Fixed costs tab. Split across shops below.', 1],
     ['shopCount', 'Number of paying shops', 'Fixed costs are split across them.', 1],
   ];
   function calcDefaults() {
     const t = report.totals, r = report.rates;
-    return { costPerMin: t.costPerMinute || 0.22, avgMin: 2.5, bookRate: 60, textCost: t.costPerText || +(r.smsFallbackUsd * r.usdToCad).toFixed(3), numberCost: +(r.numberMonthlyUsd * r.usdToCad).toFixed(2), fixed: 0, shopCount: Math.max(1, t.payingShops || 1),
+    return { costPerMin: t.costPerMinute || 0.22, avgMin: 2.5, bookRate: 60, textCost: t.costPerText || +(r.smsFallbackUsd * r.usdToCad).toFixed(3), numberCost: +(r.numberMonthlyUsd * r.usdToCad).toFixed(2), fixed: t.fixedMonthly || 0, shopCount: Math.max(1, t.payingShops || 1),
       price_solo: report.plans.solo.price, price_starter: report.plans.starter.price, price_pro: report.plans.pro.price };
   }
   let calc = null;
   function renderCalc() {
-    if (!calc) { try { calc = Object.assign(calcDefaults(), JSON.parse(store.get('admin.calc') || '{}')); } catch { calc = calcDefaults(); } }
+    if (!calc) {
+      try { calc = Object.assign(calcDefaults(), JSON.parse(store.get('admin.calc') || '{}')); } catch { calc = calcDefaults(); }
+      calc.fixed = report.totals.fixedMonthly || 0; // always your real fixed costs; edit here to try other numbers
+    }
     const field = (k, label, hint, step) => '<div><label for="cf-' + k + '">' + label + '</label><input type="number" min="0" step="' + step + '" id="cf-' + k + '" data-k="' + k + '" value="' + calc[k] + '">' + (hint ? '<div class="hint">' + hint + '</div>' : '') + '</div>';
     $('#tab-calc').innerHTML =
       '<div class="card2"><div class="form">' + CALC_FIELDS.map(f => field(...f)).join('') +
         field('price_solo', 'Solo price (C$/month)', '', 1) + field('price_starter', 'Starter price (C$/month)', '', 1) + field('price_pro', 'Pro price (C$/month)', '', 1) +
       '</div><p class="hint" style="margin-top:12px"><button class="linkbtn" id="calcReset">Reset to my real numbers</button></p></div>' +
       '<div id="calcOut"></div>';
-    document.querySelectorAll('#tab-calc input').forEach(i => i.addEventListener('input', () => { calc[i.dataset.k] = parseFloat(i.value) || 0; store.set('admin.calc', JSON.stringify(calc)); calcOut(); }));
+    document.querySelectorAll('#tab-calc input').forEach(i => i.addEventListener('input', () => { calc[i.dataset.k] = parseFloat(i.value) || 0; const { fixed, ...keep } = calc; store.set('admin.calc', JSON.stringify(keep)); calcOut(); }));
     $('#calcReset').addEventListener('click', () => { calc = calcDefaults(); store.set('admin.calc', '{}'); renderCalc(); });
     calcOut();
   }
@@ -477,6 +526,115 @@ function adminPage({ email }) {
       }).join('') + '</div>' +
       '<h2>Profit per shop per month</h2><p class="scroll-hint">Swipe the table sideways to see every plan.</p><div class="scroll"><table><thead><tr><th>Calls</th>' + plans.map(([n, p]) => '<th>' + n + ' (C$' + p + ')</th>').join('') + '</tr></thead><tbody>' + perDay.map(row).join('') + '</tbody></table></div>';
   }
+
+  // ── Fixed costs ───────────────────────────────────────────────────────
+  const fxToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+  const fxFirstOfMonth = () => fxToday().slice(0, 8) + '01';
+  const fxDate = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  const fxCad = c => c.currency === 'USD' ? c.amount * report.rates.usdToCad : c.amount;
+
+  async function fxApi(method, url, body) {
+    const res = await fetch(url, { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    if (res.status === 401) { location.href = '/admin/login'; throw new Error('Please sign in again.'); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { const e = new Error(data.error || 'Something went wrong. Try again.'); e.field = data.field; throw e; }
+    return data;
+  }
+
+  async function loadFixed() {
+    try { fxCosts = (await fxApi('GET', '/admin/api/fixed-costs')).costs; renderFixed(); }
+    catch (err) { $('#fxMsgs').innerHTML = '<div class="notice warn">' + esc(err.message) + '</div>'; }
+  }
+
+  function renderFixed() {
+    if (!fxCosts || !report) return;
+    const t = report.totals;
+    const running = fxCosts.filter(c => !c.endedOn || c.endedOn >= fxToday());
+    $('#fxTiles').innerHTML =
+      tile('Per month now', money(t.fixedMonthly), running.length + ' running cost' + (running.length === 1 ? '' : 's')) +
+      tile(esc(report.period.label), money(t.fixedCosts), 'counted in Overview’s profit') +
+      '';
+    $('#fxRate').textContent = 'US$1 = C$' + report.rates.usdToCad;
+    $('#fxTiles').innerHTML +=
+      tile('Per paying shop', t.payingShops ? money(t.fixedMonthly / t.payingShops) : '–', t.payingShops ? 'a month, across ' + t.payingShops + ' paying shop' + (t.payingShops === 1 ? '' : 's') : 'no paying shops yet');
+    $('#fxTable').innerHTML = '<thead><tr><th>Cost</th><th>Per month</th><th>Paying since</th><th>Stopped</th><th></th></tr></thead><tbody>' +
+      (fxCosts.map(c => {
+        const ended = c.endedOn && c.endedOn < fxToday();
+        return '<tr class="' + (ended ? 'dim' : '') + '"><td><strong>' + esc(c.name) + '</strong>' + (ended ? ' <span class="pill">Stopped</span>' : '') + (c.note ? '<span class="cs">' + esc(c.note) + '</span>' : '') + '</td>' +
+          '<td data-label="Per month">' + (c.currency === 'USD' ? 'US$' + c.amount.toFixed(2) + '<span class="cs">' + money(fxCad(c)) + '</span>' : money(c.amount)) + '</td>' +
+          '<td data-label="Paying since">' + esc(fxDate(c.startedOn)) + '</td>' +
+          '<td data-label="Stopped">' + (c.endedOn ? esc(fxDate(c.endedOn)) : '–') + '</td>' +
+          '<td class="fxact"><button class="linkbtn" data-fxedit="' + esc(c.id) + '">Edit</button> <span class="fxdel" data-id="' + esc(c.id) + '"><button class="linkbtn" data-fxdel="' + esc(c.id) + '">Remove</button></span></td></tr>';
+      }).join('') || '<tr><td colspan="5" class="muted">No fixed costs yet. Add Render, Supabase, SendGrid and your Vapi plan above to see real profit.</td></tr>') + '</tbody>';
+    document.querySelectorAll('[data-fxedit]').forEach(b => b.addEventListener('click', () => fxEdit(b.dataset.fxedit)));
+    document.querySelectorAll('[data-fxdel]').forEach(b => b.addEventListener('click', () => {
+      const wrap = b.parentElement;
+      wrap.innerHTML = 'Remove? <button class="linkbtn" data-yes>Yes, remove</button> <button class="linkbtn" data-no>Keep</button>';
+      wrap.querySelector('[data-no]').addEventListener('click', renderFixed);
+      wrap.querySelector('[data-yes]').addEventListener('click', () => fxRemove(wrap.dataset.id));
+      wrap.querySelector('[data-no]').focus();
+    }));
+  }
+
+  function fxReset() {
+    fxEditing = null;
+    $('#fxForm').reset();
+    $('#fxStart').value = fxFirstOfMonth();
+    $('#fxTitle').textContent = 'Add a cost';
+    $('#fxSave').textContent = 'Add cost';
+    $('#fxCancel').hidden = true;
+    document.querySelectorAll('#fxForm [aria-invalid]').forEach(i => i.removeAttribute('aria-invalid'));
+  }
+  function fxEdit(id) {
+    const c = fxCosts.find(x => x.id === id);
+    if (!c) return;
+    fxEditing = id;
+    $('#fxName').value = c.name; $('#fxAmount').value = c.amount; $('#fxCurrency').value = c.currency;
+    $('#fxStart').value = c.startedOn; $('#fxEnd').value = c.endedOn || ''; $('#fxNote').value = c.note || '';
+    $('#fxTitle').textContent = 'Edit ' + c.name;
+    $('#fxSave').textContent = 'Save changes';
+    $('#fxCancel').hidden = false;
+    $('#fxStatus').textContent = '';
+    $('#fxForm').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    $('#fxName').focus();
+  }
+  $('#fxCancel').addEventListener('click', () => { fxReset(); $('#fxStatus').textContent = ''; });
+
+  async function afterFixedChange(msg) {
+    $('#fxStatus').textContent = msg;
+    calc = null; // calculator picks up the new monthly total
+    await Promise.all([loadFixed(), load()]);
+    renderFixed();
+  }
+
+  $('#fxForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    document.querySelectorAll('#fxForm [aria-invalid]').forEach(i => i.removeAttribute('aria-invalid'));
+    const body = { name: $('#fxName').value, amount: $('#fxAmount').value, currency: $('#fxCurrency').value, startedOn: $('#fxStart').value, endedOn: $('#fxEnd').value || null, note: $('#fxNote').value };
+    $('#fxSave').disabled = true;
+    $('#fxStatus').textContent = 'Saving…';
+    try {
+      if (fxEditing) await fxApi('PUT', '/admin/api/fixed-costs/' + encodeURIComponent(fxEditing), body);
+      else await fxApi('POST', '/admin/api/fixed-costs', body);
+      const done = (fxEditing ? 'Saved ' : 'Added ') + body.name.trim() + '.';
+      fxReset();
+      await afterFixedChange(done);
+    } catch (err) {
+      $('#fxStatus').textContent = err.message;
+      const map = { name: '#fxName', amount: '#fxAmount', currency: '#fxCurrency', startedOn: '#fxStart', endedOn: '#fxEnd' };
+      if (err.field && map[err.field]) { $(map[err.field]).setAttribute('aria-invalid', 'true'); $(map[err.field]).focus(); }
+    } finally { $('#fxSave').disabled = false; }
+  });
+
+  async function fxRemove(id) {
+    const c = fxCosts.find(x => x.id === id);
+    try {
+      await fxApi('DELETE', '/admin/api/fixed-costs/' + encodeURIComponent(id));
+      if (fxEditing === id) fxReset();
+      await afterFixedChange('Removed ' + (c ? c.name : 'the cost') + '.');
+    } catch (err) { $('#fxStatus').textContent = err.message; }
+  }
+  fxReset();
 
   // ── Calls ─────────────────────────────────────────────────────────────
   let callPick = '';

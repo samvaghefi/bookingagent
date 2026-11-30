@@ -94,12 +94,13 @@ async function loadReport(periodKey) {
 
   // Shop health compares the last two weeks, so always load at least 30 days of calls
   const callsFrom = new Date(Math.min(new Date(period.from).getTime(), Date.now() - 30 * 86400000)).toISOString();
-  const [bizRes, bookingRes, clientRes, callRes, serviceRes] = await Promise.all([
+  const [bizRes, bookingRes, clientRes, callRes, serviceRes, fixedRes] = await Promise.all([
     supabase.from('businesses').select('id, name, email, plan, subscription_status, is_active, twilio_phone, stripe_customer_id, stripe_subscription_id, trial_ends_at, created_at, admin_exclude, last_seen_at'),
     fetchAll(() => supabase.from('bookings').select('id, business_id, source, vapi_call_id, customer_phone, customer_name, status, created_at')),
     fetchAll(() => supabase.from('clients').select('id, business_id')),
     callsSince(callsFrom),
     fetchAll(() => supabase.from('services').select('id, business_id')),
+    supabase.from('admin_fixed_costs').select('id, name, amount, currency, started_on, ended_on'),
   ]);
   for (const r of [bizRes, bookingRes, clientRes, callRes]) if (r.error) throw r.error;
   let serviceCounts = null; // unknown → no "empty menu" warning
@@ -131,7 +132,8 @@ async function loadReport(periodKey) {
     }
   }));
 
-  const report = buildReport({ businesses, calls: callRes.data || [], bookings: bookingRes.data || [], clientCounts, serviceCounts, sms, paid, period });
+  const report = buildReport({ businesses, calls: callRes.data || [], bookings: bookingRes.data || [], clientCounts, serviceCounts, sms, paid, fixedCosts: fixedRes.error ? [] : fixedRes.data || [], period });
+  if (fixedRes.error) warnings.push(`Couldn't load your fixed costs (${fixedRes.error.message}), so profit leaves them out.`);
   report.warnings = warnings;
   const { data: oldest } = await supabase.from('call_log').select('started_at').order('started_at', { ascending: true }).limit(1);
   report.callLogSince = oldest && oldest[0] ? oldest[0].started_at : null;

@@ -81,6 +81,35 @@ function statusLabel(biz) {
 
 const round2 = n => Math.round(n * 100) / 100;
 const DAY = 86400000;
+const DAYS_PER_MONTH = 30.44;
+
+/**
+ * Fixed monthly costs (admin_fixed_costs rows) for [from, to], in CAD.
+ * Each is spread by day over the part of the period it was paid for:
+ * from started_on (start of day, Toronto) to ended_on (end of day) or now.
+ * monthly = what the ones still running cost per month today.
+ */
+function fixedCostsFor(rows, from, to, { usdToCad = RATES.usdToCad, now = new Date() } = {}) {
+  const day = (d, end) => {
+    const dt = DateTime.fromISO(String(d).slice(0, 10), { zone: TZ });
+    return (end ? dt.endOf('day') : dt.startOf('day')).toMillis();
+  };
+  const f = new Date(from).getTime();
+  const t = new Date(to).getTime();
+  const items = (rows || []).map(r => {
+    const monthlyCad = Number(r.amount || 0) * (r.currency === 'USD' ? usdToCad : 1);
+    const start = Math.max(f, day(r.started_on, false));
+    const end = Math.min(t, r.ended_on ? day(r.ended_on, true) : t);
+    const periodCad = end > start ? monthlyCad * ((end - start) / DAY) / DAYS_PER_MONTH : 0;
+    const running = day(r.started_on, false) <= now.getTime() && (!r.ended_on || day(r.ended_on, true) >= now.getTime());
+    return { id: r.id, name: r.name, monthlyCad: round2(monthlyCad), periodCad: round2(periodCad), running };
+  });
+  return {
+    items,
+    total: round2(items.reduce((a, i) => a + i.periodCad, 0)),
+    monthly: round2(items.filter(i => i.running).reduce((a, i) => a + i.monthlyCad, 0)),
+  };
+}
 
 /**
  * Why a shop needs a look, most serious first: [{ level: 'urgent'|'warn'|'info', text }].
@@ -132,7 +161,7 @@ const inRange = (iso, from, to) => !!iso && iso >= from && iso <= to;
  * sms:        { businessId: { count, costUsd } } for the period
  * paid:       { businessId: { grossCad, invoices } } for the period
  */
-function buildReport({ businesses, calls, bookings, clientCounts = {}, serviceCounts = null, sms = {}, paid = {}, period, rates = RATES, now = new Date() }) {
+function buildReport({ businesses, calls, bookings, clientCounts = {}, serviceCounts = null, sms = {}, paid = {}, fixedCosts = [], period, rates = RATES, now = new Date() }) {
   const fx = rates.usdToCad;
   const from = new Date(period.from).toISOString();
   const to = new Date(Math.min(new Date(period.to).getTime(), now.getTime())).toISOString();
@@ -273,8 +302,13 @@ function buildReport({ businesses, calls, bookings, clientCounts = {}, serviceCo
     }
   }
 
+  const fixed = fixedCostsFor(fixedCosts, from, to, { usdToCad: fx, now });
+  const shopCosts = sum(counted, s => s.totalCost);
+  const shopProfit = sum(counted, s => s.profit);
+
   return {
     period: { ...period, to },
+    fixedCosts: fixed.items,
     generatedAt: now.toISOString(),
     rates,
     totals: {
@@ -283,8 +317,12 @@ function buildReport({ businesses, calls, bookings, clientCounts = {}, serviceCo
       trialShops: counted.filter(s => /^Trial/.test(s.status)).length,
       mrr: sum(counted, s => s.mrr),
       revenue: sum(counted, s => s.revenue),
-      costs: sum(counted, s => s.totalCost),
-      profit: sum(counted, s => s.profit),
+      costs: round2(shopCosts + fixed.total),  // shop costs + fixed costs
+      shopCosts,
+      fixedCosts: fixed.total,                  // for this period
+      fixedMonthly: fixed.monthly,              // per month, the ones still running
+      profit: round2(shopProfit - fixed.total), // after fixed costs
+      profitBeforeFixed: shopProfit,
       calls: counted.reduce((t, s) => t + s.calls, 0),
       minutes: sum(counted, s => s.minutes),
       texts: counted.reduce((t, s) => t + s.texts, 0),
@@ -303,4 +341,4 @@ function buildReport({ businesses, calls, bookings, clientCounts = {}, serviceCo
   };
 }
 
-module.exports = { buildReport, resolvePeriod, bookingChannel, shopKind, shopAttention, RATES, PERIODS, TZ };
+module.exports = { buildReport, resolvePeriod, bookingChannel, shopKind, shopAttention, fixedCostsFor, RATES, PERIODS, TZ };

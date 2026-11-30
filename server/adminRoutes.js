@@ -21,6 +21,7 @@ const { loadReport } = require('./adminData');
 const { adminPage } = require('./adminPage');
 const { mountReportRoutes } = require('./adminReports');
 const { mountCallRoutes } = require('./adminCalls');
+const { mountFixedCostRoutes } = require('./adminFixedCosts');
 
 const router = express.Router();
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
@@ -134,6 +135,8 @@ router.post('/admin/api/shops/:id/exclude', requireAdmin, async (req, res) => {
 mountReportRoutes(router, requireAdmin);
 // Calls tab: how each AI call ended, with transcript
 mountCallRoutes(router, requireAdmin);
+// Fixed costs tab: monthly running costs, subtracted from profit
+mountFixedCostRoutes(router, requireAdmin);
 
 module.exports = router;
 module.exports.requireAdmin = requireAdmin;
