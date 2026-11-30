@@ -1,6 +1,6 @@
--- NOT APPLIED (needs the user's OK: it deletes ~4,000 duplicate rows). Optional tidy-up;
--- the monitor works without it (it reads the newest rows only, and pages whose URL changed
--- use `rebaselined` keys instead of the second delete below).
+-- First statement (dedupe) + index APPLIED 2026-11-30 with the user's OK: 4,256 → 208 rows.
+-- The second delete (old Square/Booksy URLs) was NOT run: those rows are unused, because
+-- pages whose URL changed use `rebaselined` keys.
 -- Daily intel page snapshots: one row per distinct version of a page.
 -- Until now getSnapshot() used maybeSingle(), which errored once a page had 2+ rows, so the
 -- monitor saved a new row every run (~250 per page since March) and never reported a page
