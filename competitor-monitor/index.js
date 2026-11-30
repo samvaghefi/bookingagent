@@ -16,17 +16,16 @@
 
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
 
-const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 
 const { createClient } = require('@supabase/supabase-js');
 const sgMail = require('@sendgrid/mail');
 const axios = require('axios');
-const cheerio = require('cheerio');
 const RssParser = require('rss-parser');
 
 const competitors = require('./competitors');
+const { checkPages } = require('./pageCheck');
 const bimblyContext = require('./bimbly-context');
 
 // ─── Supabase (service role for server-side writes) ───────────────────────────
@@ -44,10 +43,6 @@ const rssParser = new RssParser({ timeout: 10000 });
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function sha256(text) {
-  return crypto.createHash('sha256').update(text).digest('hex');
-}
-
 function todayStr() {
   return new Date().toISOString().slice(0, 10);
 }
@@ -63,72 +58,36 @@ function sleep(ms) {
   return new Promise(r => setTimeout(r, ms));
 }
 
-// Extract pricing-relevant text from HTML using cheerio
-function extractPricingText($) {
-  const pricingKeywords = /\$|\/mo|per month|free|plan|tier|price|pricing|month/i;
-  const candidates = [];
-  $('*').each((_, el) => {
-    const tag = el.name;
-    if (['script', 'style', 'head', 'noscript', 'svg', 'path'].includes(tag)) return;
-    const text = $(el).clone().children().remove().end().text().trim();
-    if (text && pricingKeywords.test(text)) {
-      candidates.push(text);
-    }
-  });
-  // Deduplicate while preserving order
-  const seen = new Set();
-  return candidates.filter(t => {
-    if (seen.has(t)) return false;
-    seen.add(t);
-    return true;
-  }).join('\n').slice(0, 8000);
-}
-
-// Extract main site text from structural elements
-function extractMainText($) {
-  const tags = ['h1', 'h2', 'h3', 'p', 'nav'];
-  const parts = [];
-  tags.forEach(tag => {
-    $(tag).each((_, el) => {
-      const text = $(el).text().trim().replace(/\s+/g, ' ');
-      if (text.length > 10) parts.push(text);
-    });
-  });
-  const seen = new Set();
-  return parts.filter(t => {
-    if (seen.has(t)) return false;
-    seen.add(t);
-    return true;
-  }).join('\n').slice(0, 8000);
-}
-
 // ─── Supabase helpers ─────────────────────────────────────────────────────────
 
-async function getSnapshot(competitorName, snapshotType, guid = null) {
-  const query = supabase
+// Stored versions of one page, newest first (one row per distinct version; see pages.js).
+// The old getSnapshot used maybeSingle(), which errored once a page had 2+ rows, so from
+// March to Nov 2026 every page looked new each day and no page change was ever reported.
+async function pageVersions(competitorName, key) {
+  const { data, error } = await supabase
     .from('competitor_snapshots')
-    .select('content_hash, content_text, updated_at')
+    .select('id, content_hash, content_text, updated_at')
     .eq('competitor_name', competitorName)
-    .eq('snapshot_type', snapshotType);
-  if (guid) query.eq('guid', guid);
-  else query.is('guid', null);
-  const { data } = await query.maybeSingle();
-  return data;
+    .eq('snapshot_type', key)
+    .is('guid', null)
+    .order('updated_at', { ascending: false })
+    .limit(50);
+  if (error) throw error;
+  return data || [];
 }
 
-async function upsertSnapshot(competitorName, snapshotType, { hash, text, guid = null } = {}) {
-  const record = {
-    competitor_name: competitorName,
-    snapshot_type: snapshotType,
-    content_hash: hash || null,
-    content_text: text || null,
-    guid: guid || null,
-    updated_at: new Date().toISOString(),
-  };
-  await supabase.from('competitor_snapshots').upsert(record, {
-    onConflict: 'competitor_name,snapshot_type,guid',
-    ignoreDuplicates: false,
+async function touchVersion(id) {
+  const { error } = await supabase.from('competitor_snapshots').update({ updated_at: new Date().toISOString() }).eq('id', id);
+  if (error) throw error;
+}
+
+async function storeVersion(competitorName, key, hash, text) {
+  const now = new Date().toISOString();
+  const { error } = await supabase.from('competitor_snapshots').insert({
+    competitor_name: competitorName, snapshot_type: key, content_hash: hash, content_text: text,
+    guid: null, created_at: now, updated_at: now,
   });
+  if (error) throw error;
 }
 
 async function newsGuidSeen(competitorName, guid) {
@@ -152,20 +111,6 @@ async function markNewsGuid(competitorName, guid) {
 }
 
 // ─── Fetchers ─────────────────────────────────────────────────────────────────
-
-async function fetchPageText(url, extractor) {
-  const resp = await axios.get(url, {
-    timeout: 15000,
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (compatible; BimblyIntelBot/1.0)',
-      'Accept': 'text/html,application/xhtml+xml',
-      'Accept-Language': 'en-CA,en;q=0.9',
-    },
-    maxRedirects: 5,
-  });
-  const $ = cheerio.load(resp.data);
-  return extractor($);
-}
 
 async function fetchNewsItems(competitor) {
   const query = encodeURIComponent(competitor.newsQuery);
@@ -192,8 +137,7 @@ async function checkCompetitor(competitor, isFirstRun) {
   const result = {
     name: competitor.name,
     news: [],       // new articles
-    pricingChange: null,
-    mainChange: null,
+    pageChanges: [], // [{ label, url, kind, added: [lines], removed: [lines] }]
     errors: [],
   };
 
@@ -211,46 +155,14 @@ async function checkCompetitor(competitor, isFirstRun) {
     result.errors.push(`News fetch failed: ${err.message}`);
   }
 
-  await sleep(500); // gentle rate limiting between requests
-
-  // 2. Pricing page
-  try {
-    const text = await fetchPageText(competitor.pricingUrl, extractPricingText);
-    const hash = sha256(text);
-    const prev = await getSnapshot(competitor.name, 'pricing');
-    if (!prev) {
-      // First run — store baseline
-      await upsertSnapshot(competitor.name, 'pricing', { hash, text });
-    } else if (prev.content_hash !== hash) {
-      result.pricingChange = {
-        oldText: prev.content_text ? prev.content_text.slice(0, 300) : null,
-        newText: text.slice(0, 300),
-      };
-      await upsertSnapshot(competitor.name, 'pricing', { hash, text });
-    }
-  } catch (err) {
-    result.errors.push(`Pricing fetch failed: ${err.message}`);
-  }
-
-  await sleep(500);
-
-  // 3. Main site
-  try {
-    const text = await fetchPageText(competitor.url, extractMainText);
-    const hash = sha256(text);
-    const prev = await getSnapshot(competitor.name, 'main');
-    if (!prev) {
-      await upsertSnapshot(competitor.name, 'main', { hash, text });
-    } else if (prev.content_hash !== hash) {
-      result.mainChange = {
-        oldText: prev.content_text ? prev.content_text.slice(0, 300) : null,
-        newText: text.slice(0, 300),
-      };
-      await upsertSnapshot(competitor.name, 'main', { hash, text });
-    }
-  } catch (err) {
-    result.errors.push(`Main site fetch failed: ${err.message}`);
-  }
+  // 2. Pages: home, pricing and any extra pages (see pages.js)
+  const pages = await checkPages(competitor, {
+    store: { versions: pageVersions, touch: touchVersion, insert: storeVersion },
+    isFirstRun,
+    pause: () => sleep(500), // gentle rate limiting between requests
+  });
+  result.pageChanges = pages.pageChanges;
+  result.errors.push(...pages.errors);
 
   return result;
 }
@@ -261,8 +173,10 @@ async function getAiAnalysis(allResults) {
   const changesSummary = allResults.map(r => {
     const parts = [];
     if (r.news.length) parts.push(`News (${r.news.length} articles): ${r.news.map(n => n.title).join('; ')}`);
-    if (r.pricingChange) parts.push(`Pricing page changed.`);
-    if (r.mainChange) parts.push(`Main site content changed.`);
+    for (const c of r.pageChanges) {
+      const clip = list => list.slice(0, 6).map(l => `"${l.slice(0, 160)}"`).join('; ');
+      parts.push(`${c.label} changed (${c.url}).${c.added.length ? ` New text: ${clip(c.added)}.` : ''}${c.removed.length ? ` Removed text: ${clip(c.removed)}.` : ''}`);
+    }
     if (!parts.length) parts.push('No changes detected.');
     return `${r.name}: ${parts.join(' | ')}`;
   }).join('\n');
@@ -376,33 +290,31 @@ function buildHtml(allResults, analysis, isFirstRun, date, briefOnly = false) {
 
   // Full inline email — competitor cards
   const competitorCards = allResults
-    .filter(r => r.news.length || r.pricingChange || r.mainChange)
+    .filter(r => r.news.length || r.pageChanges.length)
     .map(r => {
       const badges = [];
       const items = [];
+      // News titles and page text come from other sites: always escape
+      const escHtml = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      const safeUrl = u => (/^https?:\/\//i.test(String(u || '')) ? escHtml(u) : '#');
 
       r.news.forEach(n => {
         const pub = n.pubDate ? new Date(n.pubDate).toLocaleTimeString('en-CA', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Toronto' }) : '';
         badges.push('<span style="background:#f0fdf4;color:#16a34a;border:1px solid #bbf7d0;border-radius:999px;font-size:11px;font-weight:600;padding:2px 10px;display:inline-block;letter-spacing:0.03em;">News</span>');
         items.push(`<div style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #f1f5f9;">
-          <a href="${n.link}" style="color:#111827;text-decoration:none;font-size:14px;font-weight:600;">${n.title}</a>
-          <div style="font-size:12px;color:#6b7280;margin-top:4px;">${n.source} &middot; ${pub}</div>
+          <a href="${safeUrl(n.link)}" style="color:#111827;text-decoration:none;font-size:14px;font-weight:600;">${escHtml(n.title)}</a>
+          <div style="font-size:12px;color:#6b7280;margin-top:4px;">${escHtml(n.source)} &middot; ${pub}</div>
         </div>`);
       });
 
-      if (r.pricingChange) {
-        badges.push('<span style="background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;border-radius:999px;font-size:11px;font-weight:600;padding:2px 10px;display:inline-block;letter-spacing:0.03em;">Pricing Change</span>');
+      for (const c of r.pageChanges) {
+        badges.push(c.kind === 'pricing'
+          ? '<span style="background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;border-radius:999px;font-size:11px;font-weight:600;padding:2px 10px;display:inline-block;letter-spacing:0.03em;">Pricing Change</span>'
+          : '<span style="background:#fdf4ff;color:#9333ea;border:1px solid #e9d5ff;border-radius:999px;font-size:11px;font-weight:600;padding:2px 10px;display:inline-block;letter-spacing:0.03em;">Site Change</span>');
+        const lines = (list, sign, color) => list.slice(0, 6).map(l => `<div style="color:${color};">${sign} ${escHtml(l.slice(0, 200))}</div>`).join('');
         items.push(`<div style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #f1f5f9;">
-          <div style="font-size:13px;font-weight:600;color:#111827;">Pricing page changed</div>
-          ${r.pricingChange.newText ? `<div style="font-size:11px;color:#6b7280;margin-top:4px;font-family:monospace;background:#f9fafb;padding:6px;border-radius:4px;overflow:hidden;max-height:60px;">${r.pricingChange.newText.slice(0, 200).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>` : ''}
-        </div>`);
-      }
-
-      if (r.mainChange) {
-        badges.push('<span style="background:#fdf4ff;color:#9333ea;border:1px solid #e9d5ff;border-radius:999px;font-size:11px;font-weight:600;padding:2px 10px;display:inline-block;letter-spacing:0.03em;">Site Change</span>');
-        items.push(`<div style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #f1f5f9;">
-          <div style="font-size:13px;font-weight:600;color:#111827;">Main site content changed</div>
-          ${r.mainChange.newText ? `<div style="font-size:11px;color:#6b7280;margin-top:4px;font-family:monospace;background:#f9fafb;padding:6px;border-radius:4px;overflow:hidden;max-height:60px;">${r.mainChange.newText.slice(0, 200).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>` : ''}
+          <div style="font-size:13px;font-weight:600;color:#111827;">${escHtml(c.label)} changed &middot; <a href="${safeUrl(c.url)}" style="color:#2563eb;font-weight:400;">open page</a></div>
+          <div style="font-size:12px;margin-top:6px;font-family:monospace;background:#f9fafb;padding:8px;border-radius:4px;line-height:1.5;">${lines(c.added, '+', '#15803d')}${lines(c.removed, '−', '#b91c1c')}</div>
         </div>`);
       }
 
@@ -507,19 +419,16 @@ async function run() {
       if (result.errors.length) {
         result.errors.forEach(e => console.warn(`  [warn] ${competitor.name}: ${e}`));
       }
-      const changes = result.news.length + (result.pricingChange ? 1 : 0) + (result.mainChange ? 1 : 0);
-      console.log(`  news=${result.news.length} pricing=${result.pricingChange ? 'CHANGED' : 'same'} main=${result.mainChange ? 'CHANGED' : 'same'}`);
+      console.log(`  news=${result.news.length} page changes=${result.pageChanges.map(c => c.label).join(', ') || 'none'}`);
     } catch (err) {
       console.error(`  [error] ${competitor.name} failed entirely: ${err.message}`);
-      allResults.push({ name: competitor.name, news: [], pricingChange: null, mainChange: null, errors: [err.message] });
+      allResults.push({ name: competitor.name, news: [], pageChanges: [], errors: [err.message] });
     }
     await sleep(1000); // polite delay between competitors
   }
 
   // Count total changes
-  const totalChanges = allResults.reduce((sum, r) => {
-    return sum + r.news.length + (r.pricingChange ? 1 : 0) + (r.mainChange ? 1 : 0);
-  }, 0);
+  const totalChanges = allResults.reduce((sum, r) => sum + r.news.length + r.pageChanges.length, 0);
 
   console.log(`\n[summary] Total changes detected: ${totalChanges}`);
 
@@ -543,7 +452,7 @@ async function run() {
 
     const date = new Date();
     const dateStr = todayStr();
-    const totalItems = allResults.reduce((sum, r) => sum + r.news.length + (r.pricingChange ? 1 : 0) + (r.mainChange ? 1 : 0), 0);
+    const totalItems = totalChanges;
 
     let subject, html;
 
@@ -598,8 +507,7 @@ async function run() {
   const reportSummary = allResults.map(r => {
     const parts = [];
     if (r.news.length) parts.push(`${r.news.length} news`);
-    if (r.pricingChange) parts.push('pricing change');
-    if (r.mainChange) parts.push('main change');
+    if (r.pageChanges.length) parts.push(r.pageChanges.map(c => `${c.label} changed`).join(', '));
     if (r.errors.length) parts.push(`${r.errors.length} error(s)`);
     return `${r.name}: ${parts.join(', ') || 'no changes'}`;
   }).join(' | ');
@@ -630,7 +538,7 @@ async function run() {
 
 // ─── Entry point ──────────────────────────────────────────────────────────────
 
-module.exports = { run };
+module.exports = { run, checkCompetitor, buildHtml };
 
 if (require.main === module) {
   run().catch(err => {

@@ -792,7 +792,7 @@ function adminPage({ email }) {
     btn.disabled = !!running;
     btn.textContent = running ? 'Research report in progress…' : 'Generate research report';
     $('#genStatus').textContent = running
-      ? 'Started ' + new Date(running.startedAt).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' }) + '. Takes about 20 minutes; it shows up here and in your email when done.'
+      ? 'Started ' + new Date(running.startedAt).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' }) + '. Takes about 25 minutes (14 competitors); it shows up here and in your email when done.'
       : '';
   }
 

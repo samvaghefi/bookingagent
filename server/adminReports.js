@@ -27,7 +27,7 @@ const LIST_LIMIT = 500;
 // it can reach the admin session.
 const REPORT_CSP = "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:";
 
-// One research report at a time per server (each takes ~20 minutes of API calls)
+// One research report at a time per server (each takes ~25 minutes of API calls)
 let researchRunning = null;
 
 function mountReportRoutes(router, requireAdmin) {

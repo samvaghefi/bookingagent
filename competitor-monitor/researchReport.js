@@ -77,7 +77,13 @@ async function anthropicCall(system, userContent, useWebSearch = false) {
 // ─── Step 1: Research each competitor ─────────────────────────────────────────
 
 async function researchCompetitor(competitor) {
-  const prompt = `Research ${competitor.name} (website: ${competitor.url}, pricing: ${competitor.pricingUrl}) and provide a detailed analysis in JSON format with these exact fields:
+  // Same pages the daily intel watches, so both look at what matters (AI receptionists, add-ons)
+  const pages = [
+    `website: ${competitor.url}`,
+    competitor.pricingUrl ? `pricing: ${competitor.pricingUrl}` : null,
+    ...(competitor.pages || []).map(p => `${p.label}: ${p.url}`),
+  ].filter(Boolean).join('; ');
+  const prompt = `Research ${competitor.name} (${pages}). Read each of these pages, and cover any AI receptionist or phone-answering product they offer. Then provide a detailed analysis in JSON format with these exact fields:
 {
   "name": "string",
   "tagline": "string (their main value prop in one sentence)",
