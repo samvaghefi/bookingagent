@@ -3,7 +3,7 @@
 // The admin console page (HTML + inline JS). Data comes from GET /admin/api/report.
 // Same look as the dashboard and sign-in pages (ledger paper, pole-blue ink).
 
-const { authHead, LOGO } = require('./authPageStyles');
+const { authHead } = require('./authPageStyles');
 const { escapeHtml } = require('./security');
 
 const CSS = `
@@ -17,13 +17,44 @@ const CSS = `
   .tabs button { all: unset; cursor: pointer; padding: 8px 14px; border-radius: 6px; font-weight: 700; font-size: .9375rem; color: var(--graphite-2); }
   .tabs button[aria-selected=true] { background: var(--sheet); color: var(--ink-deep); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
   .tabs button:focus-visible { outline: 3px solid var(--ink); }
-  select, input[type=number] { font: inherit; font-size: .9375rem; padding: 8px 10px; border: 1px solid var(--rule-strong); border-radius: 6px; background: var(--sheet); color: var(--graphite); }
+  /* Form controls: same as the dashboard's .input / .select */
+  select, input[type=number], input[type=search] {
+    height: 42px; padding: 0 12px; font: inherit; font-size: 15px; color: var(--graphite);
+    background-color: #fff; border: 1.5px solid var(--rule-strong); border-radius: 6px;
+    transition: border-color 120ms, box-shadow 120ms; min-width: 0;
+  }
+  select {
+    appearance: none; -webkit-appearance: none; padding-right: 36px; cursor: pointer; font-weight: 400;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23575963' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 12px center;
+  }
+  input[type=search] {
+    padding-left: 36px; -webkit-appearance: none; appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239A9CA6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: 12px center;
+  }
+  input::placeholder { color: #9A9CA6; }
+  select:hover, input[type=number]:hover, input[type=search]:hover { border-color: #8EA6C2; }
+  select:focus, input[type=number]:focus, input[type=search]:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(35, 70, 200, 0.16); }
   input[type=number] { width: 100%; }
+  input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); cursor: pointer; flex: none; }
+  .period { display: inline-flex; align-items: center; gap: 10px; margin: 0; font-weight: 700; font-size: .9375rem; color: var(--graphite-2); }
+  .period select { min-width: 170px; }
+  .check { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 8px; margin: 0; font-weight: 400 !important; font-size: .9375rem !important; color: var(--graphite) !important; cursor: pointer; height: 42px; }
+  .scroll-hint { display: none; font-size: .8125rem; color: var(--graphite-2); margin: 0 0 6px; }
+  @media (max-width: 760px) { .scroll-hint { display: block; } }
   h2 { font-size: 1.25rem; margin: 28px 0 12px; }
   .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  @media (max-width: 600px) {
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .tile { padding: 12px; }
+    .tile .v { font-size: 1.375rem; }
+    .tile .k { font-size: .75rem; }
+    .tile .s { font-size: .8125rem; }
+  }
   .tile { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; }
   .tile .k { font-size: .8125rem; font-weight: 700; color: var(--graphite-2); text-transform: uppercase; letter-spacing: .04em; }
-  .tile .v { font-family: var(--f-display); font-weight: 800; font-size: 1.75rem; letter-spacing: -.02em; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .tile .v { font-family: var(--f-display); font-weight: 800; font-size: 1.75rem; letter-spacing: -.02em; line-height: 1.15; margin-top: 6px; overflow-wrap: anywhere; }
   .tile .s { font-size: .875rem; color: var(--graphite-2); margin-top: 2px; }
   .pos { color: #1F7A45; } .neg { color: #B4261A; }
   .card2 { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 16px; }
@@ -50,15 +81,49 @@ const CSS = `
   .two { display: grid; gap: 12px; grid-template-columns: 1fr; }
   @media (min-width: 900px) { .two { grid-template-columns: 1fr 1fr; } }
   .form { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
-  .form label { font-size: .875rem; margin-bottom: 4px; }
+  .form label { font-size: .875rem; margin-bottom: 6px; }
+  .form .hint { margin-top: 6px; }
+  .tile .v small { font-size: .55em; font-weight: 700; letter-spacing: 0; color: var(--graphite-2); }
+  .filters input[type=search] { min-width: 260px; }
+  @media (max-width: 600px) { .form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 10px; } .form label { font-size: .8125rem; } .filters input[type=search] { min-width: 0; } }
   .hint { font-size: .8125rem; color: var(--graphite-2); margin-top: 4px; }
   details summary { cursor: pointer; color: var(--ink-deep); font-size: .8125rem; font-weight: 700; }
   .breakdown { text-align: left; font-size: .8125rem; color: var(--graphite-2); margin-top: 6px; line-height: 1.6; }
   .muted { color: var(--graphite-2); font-size: .9375rem; }
   [hidden] { display: none !important; }
+
+  /* Phones: tables become stacked cards (label left, value right) */
+  @media (max-width: 760px) {
+    .filters input[type=search] { width: 100%; }
+    .scroll:has(table.cards) { border: 0; background: none; overflow: visible; }
+    table.cards, table.cards tbody { display: block; }
+    table.cards thead { display: none; }
+    table.cards tr { display: block; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; }
+    table.cards td { display: block; padding: 6px 0; border: 0; white-space: normal; text-align: right; }
+    table.cards td + td { border-top: 1px solid var(--rule); }
+    table.cards td::before { content: attr(data-label); float: left; margin-right: 12px; font-size: .875rem; font-weight: 700; color: var(--graphite-2); }
+    table.cards td:not([data-label]) { text-align: left; }
+    table.cards td:not([data-label])::before { content: none; }
+    table.cards td:first-child { padding-top: 0; }
+    table.cards td .stack { clear: both; }
+    table.cards details { display: inline-block; text-align: right; }
+    #calls td + td { border-top: 0; }
+    table.cards tr.dim td { background: none; }
+    tr.dim { opacity: .85; }
+    #calls tr { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; }
+    #calls td.c-when { font-weight: 700; color: var(--graphite); }
+    #calls td.c-shopname { grid-column: 1; color: var(--graphite-2); padding-top: 0; }
+    #calls td.c-out { grid-column: 2; grid-row: 1 / span 2; align-self: start; padding-top: 0; }
+    #calls td[data-label] { grid-column: 1 / -1; }
+    #calls td.sum { grid-column: 1 / -1; min-width: 0; max-width: none; padding-top: 8px; }
+    #calls tbody tr[aria-selected=true] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: var(--ink-soft); }
+    #calls tbody tr:hover { border-color: #8EA6C2; }
+    #calls tbody tr td, #calls tbody tr:hover td, #calls tbody tr[aria-selected=true] td { background: none; }
+  }
   .filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin-bottom: 12px; }
-  .filters label { display: flex; flex-direction: column; gap: 4px; font-size: .8125rem; font-weight: 700; color: var(--graphite-2); }
-  .filters input[type=search] { font: inherit; font-size: .9375rem; padding: 8px 10px; border: 1px solid var(--rule-strong); border-radius: 6px; background: var(--sheet); color: var(--graphite); width: min(300px, 100%); }
+  .filters label { display: flex; flex-direction: column; gap: 6px; margin: 0; font-size: .875rem; font-weight: 700; color: var(--graphite); }
+  @media (max-width: 600px) { .filters label { flex: 1 1 140px; } .filters label:first-child { flex-basis: 100%; } .filters select, .filters input[type=search] { width: 100%; } }
+  .filters input[type=search] { width: min(320px, 100%); }
   .filters .count { font-size: .875rem; color: var(--graphite-2); margin-left: auto; align-self: center; }
   .att { list-style: none; margin: 0; padding: 0; }
   .att li { display: flex; gap: 10px; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--rule); }
@@ -76,12 +141,13 @@ const CSS = `
   #calls th:nth-child(2), #calls td:nth-child(2) { text-align: left; }
   .tile.pick { cursor: pointer; } .tile.pick[aria-pressed=true] { border-color: var(--ink-deep); box-shadow: inset 0 0 0 1px var(--ink-deep); }
   #calls td.sum { white-space: normal; text-align: left; min-width: 260px; max-width: 520px; color: var(--graphite-2); font-size: .875rem; }
-  #calls tbody tr { cursor: pointer; } #calls tbody tr:hover td { background: var(--tint); }
-  #calls tr[aria-selected=true] td { background: var(--ink-soft); }
+  #calls tbody tr { cursor: pointer; }
+  @media (min-width: 761px) { #calls tbody tr:hover td { background: var(--tint); } #calls tr[aria-selected=true] td { background: var(--ink-soft); } }
   .callview { margin-top: 12px; }
   .transcript { white-space: pre-wrap; font-size: .9375rem; line-height: 1.6; max-height: 60vh; overflow-y: auto; background: var(--tint); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px; margin-top: 10px; }
   .rbar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 12px; }
-  .rbtn { font: inherit; font-weight: 700; font-size: .9375rem; padding: 9px 16px; border-radius: 6px; border: 1px solid var(--ink-deep); background: var(--ink-deep); color: #fff; cursor: pointer; }
+  .rbtn { display: inline-flex; align-items: center; height: 42px; padding: 0 16px; font-family: var(--f-display); font-weight: 700; font-size: 15px; border-radius: 6px; border: 0; background: var(--ink); color: #fff; cursor: pointer; transition: background-color 120ms; }
+  .rbtn:hover:not(:disabled) { background: var(--ink-deep); }
   .rbtn:disabled { opacity: .55; cursor: default; }
   .rbtn:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
   .rgrid { display: grid; gap: 12px; grid-template-columns: 1fr; }
@@ -105,7 +171,7 @@ const CSS = `
 function adminPage({ email }) {
   return `<!DOCTYPE html><html lang="en"><head>${authHead('Admin | Bimbly')}<style>${CSS}</style></head><body>
 <div class="wrap">
-  <div class="top">${LOGO}<div class="who"><span>${escapeHtml(email)}</span><a href="/admin/logout">Sign out</a></div></div>
+  <div class="top"><a class="auth-logo" href="/admin" aria-label="Admin console home"><img src="/dashboard/brand/bimblyai-logo-primary.svg" alt="Bimbly admin" width="166" height="40"></a><div class="who"><span>${escapeHtml(email)}</span><a href="/admin/logout">Sign out</a></div></div>
   <div class="bar">
     <div class="tabs" role="tablist">
       <button role="tab" aria-selected="true" data-tab="overview">Overview</button>
@@ -114,7 +180,7 @@ function adminPage({ email }) {
       <button role="tab" aria-selected="false" data-tab="calc">Pricing calculator</button>
       <button role="tab" aria-selected="false" data-tab="research">Market research</button>
     </div>
-    <label class="muted" id="periodWrap">Period <select id="period">
+    <label class="period" id="periodWrap">Period <select id="period">
       <option value="this_month">This month</option><option value="last_month">Last month</option>
       <option value="last_30">Last 30 days</option><option value="last_90">Last 90 days</option><option value="all">All time</option>
     </select></label>
@@ -140,7 +206,7 @@ function adminPage({ email }) {
       </select></label>
       <span class="count" id="shopCount"></span>
     </div>
-    <div class="scroll"><table id="shops"></table></div>
+    <div class="scroll"><table id="shops" class="cards"></table></div>
     <p class="hint">Costs: Vapi (exact per call) + Twilio call minutes + texts (Twilio's price) + phone number + Stripe fees. Revenue is what Stripe actually charged in the period. Cancelled bookings aren't counted.</p>
     <p class="hint"><strong>New customers from Bimbly</strong>: people who had never booked at this shop before and whose first booking came from Bimbly (the AI answering a call, or the online booking page), counted when that first booking was made in the chosen period. Bookings the shop added by hand and walk-ins don't count. The smaller "all time" number is the same count since the shop joined. It shows the new business Bimbly brought the shop, the number to quote when a shop asks if it's worth it.</p>
   </section>
@@ -148,13 +214,14 @@ function adminPage({ email }) {
     <div id="cmsgs"></div>
     <div class="grid" id="ctiles"></div>
     <div class="filters" style="margin-top:14px" role="search">
-      <label>Search<input type="search" id="callQ" placeholder="What was said, or caller number"></label>
+      <label>Search<input type="search" id="callQ" placeholder="Words said, or caller number"></label>
       <label>Shop<select id="callShop"><option value="">All shops</option></select></label>
       <label>Ended<select id="callOutcome"><option value="">Any way</option></select></label>
-      <label style="flex-direction:row;align-items:center;gap:8px;font-weight:400"><input type="checkbox" id="callCustomers"> Customers' shops only</label>
+      <label class="check"><input type="checkbox" id="callCustomers"> Customers’ shops only</label>
       <span class="count" id="callCount"></span>
     </div>
-    <div class="scroll"><table id="calls"></table></div>
+    <p class="scroll-hint">Tap a call to read the transcript and play the recording.</p>
+    <div class="scroll"><table id="calls" class="cards"></table></div>
     <div id="callView" class="callview"></div>
     <p class="hint">Hung up early = under 20 seconds. Went silent = Vapi ended the call after nobody spoke. No booking = a normal call that didn't book (often a question about prices or hours). Transcripts go back to Nov 27, 2026; Vapi deletes its own copy after 14 days, so older calls have none.</p>
   </section>
@@ -349,14 +416,14 @@ function adminPage({ email }) {
         '<td><strong>' + esc(s.name) + '</strong> ' + pill(s) + '<span class="cs">' + esc(s.plan) + ' · C$' + s.planPrice + '/mo · ' + esc(s.email || '') + '</span>' +
           '<span class="cs">Signed up ' + (s.signedUp ? shortDate(s.signedUp) : '–') + ' · last active ' + (s.lastSeenAt ? shortDate(s.lastSeenAt) : 'not yet seen') + '</span>' +
           (s.attention || []).map(a => '<span class="flag ' + a.level + '">' + esc(a.text) + '</span>').join('') + toggle + '</td>' +
-        '<td>' + s.calls + '<span class="cs">' + Math.round(s.minutes) + ' min' + (s.calls ? ' · avg ' + s.avgCallMinutes : '') + '</span></td>' +
-        '<td>' + pct(s.callsThatBooked, s.calls) + '<span class="cs">' + s.callsThatBooked + ' of ' + s.calls + '</span></td>' +
-        '<td>' + s.totalBookings + stackBar(b) + '<span class="cs">AI ' + b.ai_call + ' · online ' + b.online + ' · shop ' + b.shop + ' · walk-in ' + b.walk_in + '</span></td>' +
-        '<td>' + s.newCustomersFromBimbly + '<span class="cs">' + s.allTimeCustomersFromBimbly + ' since joining</span></td>' +
-        '<td>' + s.totalClients + '</td>' +
-        '<td>' + money(s.revenue) + '<span class="cs">MRR ' + money(s.mrr, 0) + '</span></td>' +
-        '<td><details><summary>' + money(s.totalCost) + '</summary><div class="breakdown">Vapi ' + money(c.vapi) + '<br>Call minutes ' + money(c.callMinutes) + '<br>Texts (' + s.texts + ') ' + money(c.texts) + '<br>Phone number ' + money(c.phoneNumber) + '<br>Stripe fees ' + money(c.stripeFees) + (s.calls ? '<br><strong>Per call ' + money(s.costPerCall) + '</strong>' : '') + '</div></details></td>' +
-        '<td>' + signed(s.profit) + '</td></tr>';
+'<td data-label="Calls">' + s.calls + '<span class="cs">' + Math.round(s.minutes) + ' min' + (s.calls ? ' · avg ' + s.avgCallMinutes : '') + '</span></td>' +
+'<td data-label="Booked on call">' + pct(s.callsThatBooked, s.calls) + '<span class="cs">' + s.callsThatBooked + ' of ' + s.calls + '</span></td>' +
+'<td data-label="Bookings">' + s.totalBookings + stackBar(b) + '<span class="cs">AI ' + b.ai_call + ' · online ' + b.online + ' · shop ' + b.shop + ' · walk-in ' + b.walk_in + '</span></td>' +
+'<td data-label="New from Bimbly">' + s.newCustomersFromBimbly + '<span class="cs">' + s.allTimeCustomersFromBimbly + ' since joining</span></td>' +
+'<td data-label="Clients">' + s.totalClients + '</td>' +
+'<td data-label="Revenue">' + money(s.revenue) + '<span class="cs">MRR ' + money(s.mrr, 0) + '</span></td>' +
+'<td data-label="Costs"><details><summary>' + money(s.totalCost) + '</summary><div class="breakdown">Vapi ' + money(c.vapi) + '<br>Call minutes ' + money(c.callMinutes) + '<br>Texts (' + s.texts + ') ' + money(c.texts) + '<br>Phone number ' + money(c.phoneNumber) + '<br>Stripe fees ' + money(c.stripeFees) + (s.calls ? '<br><strong>Per call ' + money(s.costPerCall) + '</strong>' : '') + '</div></details></td>' +
+'<td data-label="Profit">' + signed(s.profit) + '</td></tr>';
     }).join('');
     $('#shops').innerHTML = head + '<tbody>' + (rows || '<tr><td colspan="9" class="muted">No shops match. Try "All shops" or clear the search.</td></tr>') + '</tbody>';
     document.querySelectorAll('[data-exclude]').forEach(btn => btn.addEventListener('click', async () => {
@@ -406,9 +473,9 @@ function adminPage({ email }) {
       '<h2>Each call costs about ' + money(perCall) + '</h2>' +
       '<div class="grid">' + plans.map(([name, p]) => {
         const be = perCall ? net(p) / perCall / 30 : Infinity;
-        return tile(name + ' · C$' + p, be > 0 ? be.toFixed(1) + ' calls/day' : 'loses money', 'break-even, after Stripe fees, number' + (c.fixed ? ' and fixed costs' : ''));
+        return tile(name + ' · C$' + p, be > 0 ? be.toFixed(1) + ' <small>calls/day</small>' : 'loses money', 'break-even, after Stripe fees, number' + (c.fixed ? ' and fixed costs' : ''));
       }).join('') + '</div>' +
-      '<h2>Profit per shop per month</h2><div class="scroll"><table><thead><tr><th>Calls</th>' + plans.map(([n, p]) => '<th>' + n + ' (C$' + p + ')</th>').join('') + '</tr></thead><tbody>' + perDay.map(row).join('') + '</tbody></table></div>';
+      '<h2>Profit per shop per month</h2><p class="scroll-hint">Swipe the table sideways to see every plan.</p><div class="scroll"><table><thead><tr><th>Calls</th>' + plans.map(([n, p]) => '<th>' + n + ' (C$' + p + ')</th>').join('') + '</tr></thead><tbody>' + perDay.map(row).join('') + '</tbody></table></div>';
   }
 
   // ── Calls ─────────────────────────────────────────────────────────────
@@ -466,8 +533,8 @@ function adminPage({ email }) {
     $('#callCount').textContent = list.length + ' of ' + callData.calls.length + ' calls';
     $('#calls').innerHTML = '<thead><tr><th>When</th><th>Shop</th><th>Caller</th><th>Length</th><th>Ended</th><th style="text-align:left">What the call was about</th></tr></thead><tbody>' +
       (list.map(c => '<tr data-call="' + esc(c.id) + '" tabindex="0">' +
-        '<td>' + esc(when(c.startedAt)) + '</td><td style="text-align:left">' + esc(c.shop.name) + '</td><td>' + esc(c.caller || '–') + '</td><td>' + dur(c.seconds) + '</td>' +
-        '<td><span class="pill o-' + c.outcome + '">' + esc(callData.outcomes[c.outcome]) + '</span></td>' +
+        '<td class="c-when">' + esc(when(c.startedAt)) + '</td><td class="c-shopname" style="text-align:left">' + esc(c.shop.name) + '</td><td data-label="Caller">' + esc(c.caller || '–') + '</td><td data-label="Length">' + dur(c.seconds) + '</td>' +
+        '<td class="c-out"><span class="pill o-' + c.outcome + '">' + esc(callData.outcomes[c.outcome]) + '</span></td>' +
         '<td class="sum">' + (c.summary ? esc(c.summary) : c.opening ? 'Caller: “' + esc(c.opening) + '”' : 'The caller didn’t say anything') + '</td></tr>').join('') ||
        '<tr><td colspan="6" class="muted">No calls match.</td></tr>') + '</tbody>';
     document.querySelectorAll('[data-call]').forEach(r => {

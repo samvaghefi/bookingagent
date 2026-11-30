@@ -91,5 +91,8 @@ test('the page escapes the admin email', async () => {
   expect(res.status).toBe(200);
   expect(res.text).not.toContain('x<script>@b.com');
   expect(res.text).toContain('x&lt;script&gt;@b.com');
+  // The logo goes to the console's own home, not the website
+  expect(res.text).toMatch(/<a class="auth-logo" href="\/admin"/);
+  expect(res.text).not.toContain('href="https://bimblyai.com"');
   account = { ...account, email: 'hello@bimblyai.com' };
 });
