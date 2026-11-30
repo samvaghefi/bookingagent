@@ -166,6 +166,10 @@ const CSS = `
   .rbtn:hover:not(:disabled) { background: var(--ink-deep); }
   .rbtn:disabled { opacity: .55; cursor: default; }
   .rbtn:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  .genbox { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; text-align: right; }
+  .genbox > div { max-width: 300px; }
+  .genbox .hint.err { color: var(--stamp-btn); }
+  .pill.pricing { background: #EFF6FF; border-color: #BFDBFE; color: #1D4ED8; }
   .rgrid { display: grid; gap: 12px; grid-template-columns: 1fr; }
   @media (min-width: 960px) { .rgrid { grid-template-columns: 340px 1fr; } }
   .rlist { list-style: none; margin: 0; padding: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; max-height: 76vh; overflow-y: auto; }
@@ -275,10 +279,11 @@ function adminPage({ email }) {
         <button data-rtype="" aria-selected="true">All</button>
         <button data-rtype="daily" aria-selected="false">Daily intel</button>
         <button data-rtype="research" aria-selected="false">Research reports</button>
+        <button data-rtype="pricing" aria-selected="false">Pricing comparisons</button>
       </div>
-      <div style="text-align:right">
-        <button class="rbtn" id="genResearch">Generate research report</button>
-        <div class="hint" id="genStatus" aria-live="polite"></div>
+      <div class="genbox">
+        <div><button class="rbtn" data-gen="pricing">Generate pricing comparison</button><div class="hint" data-genstatus="pricing" aria-live="polite"></div></div>
+        <div><button class="rbtn ghost" data-gen="research">Generate research report</button><div class="hint" data-genstatus="research" aria-live="polite"></div></div>
       </div>
     </div>
     <div id="rmsgs"></div>
@@ -762,19 +767,26 @@ function adminPage({ email }) {
     $('#rlist').innerHTML = list.length ? list.map(r =>
       '<li><button data-rid="' + esc(r.id) + '" aria-current="' + (r.id === current) + '">' +
         '<span class="d">' + esc(fmtDate(r.date)) +
-          (r.type === 'research' ? ' <span class="pill research">Research</span>' : ' <span class="pill">Daily · ' + r.changes + ' change' + (r.changes === 1 ? '' : 's') + '</span>') +
+          (r.type === 'research' ? ' <span class="pill research">Research</span>' : r.type === 'pricing' ? ' <span class="pill pricing">Pricing</span>' : ' <span class="pill">Daily · ' + r.changes + ' change' + (r.changes === 1 ? '' : 's') + '</span>') +
           (r.urgent ? ' <span class="pill urgent">Urgent</span>' : '') + '</span>' +
         '<span class="m">' + esc(r.urgent || r.summary) + '</span>' +
       '</button></li>').join('')
       : '<li class="muted" style="padding:14px">No reports yet.</li>';
     document.querySelectorAll('[data-rid]').forEach(b => b.addEventListener('click', () => openReport(b.dataset.rid)));
-    const daily = list.filter(r => r.type === 'daily').length, research = list.length - daily;
+    const n = t => list.filter(r => r.type === t).length;
     $('#rfoot').textContent = list.length + ' saved report' + (list.length === 1 ? '' : 's') +
-      (rtype ? '' : ' (' + daily + ' daily, ' + research + ' research)') +
-      (data.quietDays && rtype !== 'research' ? '. ' + data.quietDays + ' daily runs found no changes and saved no report.' : '.');
-    setGenState(data.researchRunning);
+      (rtype ? '' : ' (' + n('daily') + ' daily, ' + n('research') + ' research, ' + n('pricing') + ' pricing)') +
+      (data.quietDays && (!rtype || rtype === 'daily') ? '. ' + data.quietDays + ' daily runs found no changes and saved no report.' : '.');
+    const jobs = data.jobs || {};
+    setGenState('research', jobs.research);
+    setGenState('pricing', jobs.pricing);
+    clearTimeout(pollTimer);
+    if ((jobs.research && jobs.research.startedAt) || (jobs.pricing && jobs.pricing.startedAt)) pollTimer = setTimeout(loadReports, 60000);
     if (!current && list.length) openReport(list[0].id);
   }
+
+  let pollTimer = null;
+  const TYPE_NAME = { research: 'Research report', pricing: 'Pricing comparison', daily: 'Daily intel' };
 
   function openReport(id) {
     const r = (reports || []).find(x => x.id === id);
@@ -782,34 +794,44 @@ function adminPage({ email }) {
     current = id;
     document.querySelectorAll('[data-rid]').forEach(b => b.setAttribute('aria-current', String(b.dataset.rid === id)));
     const url = '/admin/reports/' + encodeURIComponent(id);
-    $('#viewer').innerHTML = '<div class="vh"><strong>' + (r.type === 'research' ? 'Research report' : 'Daily intel') + ' · ' + esc(fmtDate(r.date)) + '</strong>' +
+    $('#viewer').innerHTML = '<div class="vh"><strong>' + (TYPE_NAME[r.type] || 'Report') + ' · ' + esc(fmtDate(r.date)) + '</strong>' +
       '<a href="' + url + '" target="_blank" rel="noopener">Open in a new tab</a></div>' +
-      '<iframe src="' + url + '" title="' + esc((r.type === 'research' ? 'Research report ' : 'Daily intel ') + r.date) + '" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>';
+      '<iframe src="' + url + '" title="' + esc((TYPE_NAME[r.type] || 'Report') + ' ' + r.date) + '" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>';
   }
 
-  function setGenState(running) {
-    const btn = $('#genResearch');
+  const GEN = {
+    research: { idle: 'Generate research report', busy: 'Research report in progress…', note: 'Takes about 25 minutes; it shows up here and in your email when done.' },
+    pricing: { idle: 'Generate pricing comparison', busy: 'Pricing comparison in progress…', note: 'Takes about 10 minutes; it shows up here when done.' },
+  };
+  const hhmm = iso => new Date(iso).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' });
+  function setGenState(kind, state) {
+    const btn = document.querySelector('[data-gen="' + kind + '"]');
+    const out = document.querySelector('[data-genstatus="' + kind + '"]');
+    const running = state && state.startedAt;
     btn.disabled = !!running;
-    btn.textContent = running ? 'Research report in progress…' : 'Generate research report';
-    $('#genStatus').textContent = running
-      ? 'Started ' + new Date(running.startedAt).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' }) + '. Takes about 25 minutes (14 competitors); it shows up here and in your email when done.'
+    btn.textContent = running ? GEN[kind].busy : GEN[kind].idle;
+    out.classList.toggle('err', !running && !!(state && state.lastError));
+    out.textContent = running ? 'Started ' + hhmm(state.startedAt) + '. ' + GEN[kind].note
+      : state && state.lastError ? 'The last one failed at ' + hhmm(state.lastError.at) + ': ' + state.lastError.message
       : '';
   }
 
-  $('#genResearch').addEventListener('click', async () => {
-    $('#genResearch').disabled = true;
+  document.querySelectorAll('[data-gen]').forEach(btn => btn.addEventListener('click', async () => {
+    const kind = btn.dataset.gen;
+    btn.disabled = true;
     try {
-      const res = await fetch('/admin/api/research-report', { method: 'POST', credentials: 'same-origin' });
+      const res = await fetch('/admin/api/' + kind + '-report', { method: 'POST', credentials: 'same-origin' });
       if (res.status === 401) { location.href = '/admin/login'; return; }
       const data = await res.json().catch(() => ({}));
-      if (res.status === 409) { setGenState({ startedAt: data.startedAt }); return; }
-      if (!res.ok) throw new Error(data.error || 'Couldn’t start the report.');
-      setGenState({ startedAt: data.startedAt });
+      if (!res.ok && res.status !== 409) throw new Error(data.error || 'Couldn’t start the report.');
+      setGenState(kind, { startedAt: data.startedAt });
+      clearTimeout(pollTimer);
+      pollTimer = setTimeout(loadReports, 60000);
     } catch (err) {
-      $('#genResearch').disabled = false;
+      btn.disabled = false;
       $('#rmsgs').innerHTML = '<div class="notice warn">' + esc(err.message) + '</div>';
     }
-  });
+  }));
 
   showTab(store.get('admin.tab') || 'overview');
   load();

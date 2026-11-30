@@ -118,3 +118,27 @@ test('starts one research report at a time', async () => {
   expect(list.body.researchRunning).toEqual({ startedAt: first.body.startedAt });
   expect(generate).toHaveBeenCalledTimes(1);
 });
+
+test('pricing comparisons: listed by type, started one at a time, failures shown', async () => {
+  rows.push({ id: '33333333-2222-4333-8444-555555555555', run_date: '2026-11-30', report_type: 'pricing', changes_detected: 14, email_sent: false, report_summary: 'Pricing comparison', report_html: '<html>Pricing</html>' });
+  let fail;
+  const pricing = jest.fn(() => new Promise((_, reject) => { fail = reject; }));
+  jest.doMock('../../competitor-monitor/pricingReport', () => ({ generatePricingReport: pricing }));
+  const app = buildApp();
+  jest.doMock('../../competitor-monitor/pricingReport', () => ({ generatePricingReport: pricing }));
+  const list = await request(app).get('/admin/api/reports?type=pricing').set('Cookie', cookie());
+  expect(list.body.reports.map(r => r.type)).toEqual(['pricing']);
+
+  const first = await request(app).post('/admin/api/pricing-report').set('Cookie', cookie());
+  expect(first.status).toBe(202);
+  await new Promise(r => setImmediate(r));
+  expect(pricing).toHaveBeenCalledTimes(1);
+  expect((await request(app).post('/admin/api/pricing-report').set('Cookie', cookie())).status).toBe(409);
+  expect(generate).not.toHaveBeenCalled(); // the research report is separate
+
+  fail(new Error('no competitor could be researched'));
+  await new Promise(r => setTimeout(r, 10));
+  const after = await request(app).get('/admin/api/reports').set('Cookie', cookie());
+  expect(after.body.jobs.pricing).toMatchObject({ startedAt: null, lastError: { message: 'no competitor could be researched' } });
+  expect(after.body.jobs.research).toEqual({ startedAt: null, lastError: null });
+});

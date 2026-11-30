@@ -7,18 +7,21 @@
  *   report_type 'daily'    — competitor-monitor/index.js, every day (report_html saved
  *                            only on days with changes)
  *   report_type 'research' — competitor-monitor/researchReport.js, on demand
+ *   report_type 'pricing'  — competitor-monitor/pricingReport.js, on demand: Bimbly's
+ *                            plans vs every competitor's tiers + pricing-model advice
  * Same rows as the older /intel portal (server/intelRoutes.js), which still works.
  *
- *   GET  /admin/api/reports?type=all|daily|research  list (no HTML)
+ *   GET  /admin/api/reports?type=all|daily|research|pricing  list (no HTML)
  *   GET  /admin/reports/:id                          one report's HTML, for the console's iframe
- *   POST /admin/api/research-report                  start a deep research report (~20 min)
+ *   POST /admin/api/research-report                  start a deep research report (~25 min)
+ *   POST /admin/api/pricing-report                   start a pricing comparison (~10 min)
  */
 
 const { createClient } = require('@supabase/supabase-js');
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY);
 
-const TYPES = ['daily', 'research'];
+const TYPES = ['daily', 'research', 'pricing'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIST_LIMIT = 500;
 
@@ -27,8 +30,30 @@ const LIST_LIMIT = 500;
 // it can reach the admin session.
 const REPORT_CSP = "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:";
 
-// One research report at a time per server (each takes ~25 minutes of API calls)
-let researchRunning = null;
+// One of each on-demand report at a time per server (each takes minutes of API calls).
+// lastError is shown in the console when the last run failed.
+const jobs = {
+  research: { running: null, lastError: null, label: 'research report', run: () => require('../competitor-monitor/researchReport').generateResearchReport() },
+  pricing: { running: null, lastError: null, label: 'pricing comparison', run: () => require('../competitor-monitor/pricingReport').generatePricingReport() },
+};
+const jobState = j => ({ startedAt: j.running, lastError: j.lastError });
+
+function startJob(kind, req, res) {
+  const job = jobs[kind];
+  if (job.running) return res.status(409).json({ error: `A ${job.label} is already being made.`, startedAt: job.running });
+  job.running = new Date().toISOString();
+  job.lastError = null;
+  console.log(`Admin ${req.admin.email}: ${job.label} started`);
+  Promise.resolve()
+    .then(() => job.run())
+    .then(() => console.log(`[admin] ${job.label} complete`))
+    .catch(err => {
+      console.error(`[admin] ${job.label} failed:`, err.message);
+      job.lastError = { at: new Date().toISOString(), message: String(err.message).slice(0, 300) };
+    })
+    .finally(() => { job.running = null; });
+  return res.status(202).json({ status: 'started', startedAt: job.running });
+}
 
 function mountReportRoutes(router, requireAdmin) {
   router.get('/admin/api/reports', requireAdmin, async (req, res) => {
@@ -62,7 +87,8 @@ function mountReportRoutes(router, requireAdmin) {
           summary: r.report_summary || '',
         })),
         quietDays: quiet.error ? null : quiet.count,
-        researchRunning: researchRunning ? { startedAt: researchRunning } : null,
+        researchRunning: jobs.research.running ? { startedAt: jobs.research.running } : null,
+        jobs: { research: jobState(jobs.research), pricing: jobState(jobs.pricing) },
       });
     } catch (err) {
       console.error('GET /admin/api/reports error:', err.message);
@@ -85,18 +111,8 @@ function mountReportRoutes(router, requireAdmin) {
     res.type('html').send(data.report_html);
   });
 
-  router.post('/admin/api/research-report', requireAdmin, (req, res) => {
-    if (researchRunning) return res.status(409).json({ error: 'A research report is already being made.', startedAt: researchRunning });
-    researchRunning = new Date().toISOString();
-    console.log(`Admin ${req.admin.email}: research report started`);
-    const { generateResearchReport } = require('../competitor-monitor/researchReport');
-    Promise.resolve()
-      .then(() => generateResearchReport())
-      .then(() => console.log('[admin] Research report complete'))
-      .catch(err => console.error('[admin] Research report failed:', err.message))
-      .finally(() => { researchRunning = null; });
-    res.status(202).json({ status: 'started', startedAt: researchRunning });
-  });
+  router.post('/admin/api/research-report', requireAdmin, (req, res) => startJob('research', req, res));
+  router.post('/admin/api/pricing-report', requireAdmin, (req, res) => startJob('pricing', req, res));
 }
 
 module.exports = { mountReportRoutes, REPORT_CSP };
