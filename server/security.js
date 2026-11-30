@@ -50,6 +50,7 @@ const limiters = {
   '/auth/login':           limiter({ windowMinutes: 15, max: 10 }),
   '/auth/forgot-password': limiter({ windowMinutes: 60, max: 5 }),
   '/auth/reset-password':  limiter({ windowMinutes: 60, max: 10 }),
+  '/auth/staff/set-password': limiter({ windowMinutes: 60, max: 10, methods: ['POST'] }),
   '/signup':               limiter({ windowMinutes: 60, max: 10 }), // also /signup/google
   '/api/book':             limiter({ windowMinutes: 60, max: 15, message: 'Too many booking attempts. Please call the shop or try again later.' }),
   '/q':                    limiter({ windowMinutes: 60, max: 15, message: 'Too many check-ins from this device. Please ask at the front desk.' }),

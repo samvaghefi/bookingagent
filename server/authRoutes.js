@@ -1,5 +1,6 @@
 const express = require('express');
 const { planAllowsStaff, staffToken } = require('./staffAccess');
+const staffInvite = require('./staffInvite');
 const { google } = require('googleapis');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
@@ -337,7 +338,7 @@ router.get('/auth/forgot-password-page', (req, res) => {
   ${LOGO}
   <div class="card">
     <h1>Forgot your password?</h1>
-    <p class="sub">Enter your email and we'll send you a link to reset your password. Team members: ask your shop owner to set a new password for you.</p>
+    <p class="sub">Enter the email you sign in with and we'll send you a link to reset your password.</p>
     <form id="form">
       <div class="field">
         <label for="email">Email address</label>
@@ -396,7 +397,8 @@ router.get('/auth/forgot-password-page', (req, res) => {
 async function staffLogin(email, password, res) {
   const invalid = () => res.status(401).json({ error: 'Invalid email or password' });
   const { data: staff } = await supabase.from('staff_accounts').select('*').eq('email', email).maybeSingle();
-  if (!staff || !(await bcrypt.compare(password, staff.password_hash))) return invalid();
+  // No password yet = invited but hasn't set one (same answer, so emails aren't revealed)
+  if (!staff || !staff.password_hash || !(await bcrypt.compare(password, staff.password_hash))) return invalid();
   const { data: business } = await supabase.from('businesses').select('id, name, plan').eq('id', staff.business_id).single();
   if (!business) return invalid();
   if (!planAllowsStaff(business.plan)) {
@@ -465,7 +467,16 @@ router.post('/auth/forgot-password', async (req, res) => {
       .single();
 
     // Always return 200 to avoid email enumeration (locked demo accounts never get a reset link)
-    if (!business || isLockedAccount(business.email)) {
+    if (!business) {
+      // Maybe a team member: they get a link to set a new password themselves
+      const { data: staff } = await supabase.from('staff_accounts').select('*').eq('email', email).maybeSingle();
+      if (staff) {
+        const { data: shop } = await supabase.from('businesses').select('name').eq('id', staff.business_id).maybeSingle();
+        await staffInvite.sendStaffReset(staff, shop?.name);
+      }
+      return res.json({ message: 'If that email exists, a reset link has been sent' });
+    }
+    if (isLockedAccount(business.email)) {
       return res.json({ message: 'If that email exists, a reset link has been sent' });
     }
 
@@ -629,6 +640,139 @@ router.post('/auth/reset-password', async (req, res) => {
   } catch (err) {
     console.error('❌ /auth/reset-password error:', err.message);
     return res.status(500).json({ error: 'Failed to reset password' });
+  }
+});
+
+// ── Team member: set your password (invite or reset link) ────────────────────
+// GET shows the form; POST sets the password, signs them in and returns where to go.
+// The link stops working once used (password version changes), if the owner changes
+// their email, or if the sign-in is removed.
+
+const STAFF_LINK_ERRORS = {
+  expired: 'This link has expired. Ask your shop owner to send a new invite, or use "Forgot your password?" on the sign-in page.',
+  invalid: 'This link is no longer valid. It may have been used already. Use "Forgot your password?" on the sign-in page to get a new one.',
+};
+
+async function staffFromLink(token) {
+  const { claims, error } = staffInvite.readStaffPasswordToken(token);
+  if (error) return { error };
+  const { data: staff } = await supabase.from('staff_accounts').select('*').eq('id', claims.staffId).maybeSingle();
+  if (!staffInvite.tokenMatches(claims, staff)) return { error: 'invalid' };
+  return { staff, claims };
+}
+
+function staffLinkPage(title, body) {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  ${authHead(`${title} | Bimbly`)}
+</head>
+<body>
+  <div class="card-page"><div class="card-wrap">
+  ${LOGO}
+  <div class="card">
+    ${body}
+  </div>
+  </div></div>
+</body>
+</html>`;
+}
+
+router.get('/auth/staff/set-password', async (req, res) => {
+  const { escapeHtml, jsonForScript } = require('./security');
+  const token = String(req.query.token || '');
+  let found;
+  try { found = await staffFromLink(token); } catch { found = { error: 'invalid' }; }
+  if (found.error) {
+    return res.status(400).send(staffLinkPage('Link not valid',
+      `<h1>This link doesn't work</h1><p class="sub">${escapeHtml(STAFF_LINK_ERRORS[found.error])}</p><a href="${escapeHtml(loginUrl())}" class="back">← Go to sign in</a>`));
+  }
+  const { staff, claims } = found;
+  const { data: shop } = await supabase.from('businesses').select('name').eq('id', staff.business_id).maybeSingle();
+  const isNew = !staff.password_hash;
+  const heading = claims.kind === 'reset' ? 'Set a new password' : isNew ? 'Set your password' : 'Set your own password';
+  const sub = isNew
+    ? `Welcome${shop?.name ? ` to ${escapeHtml(shop.name)}` : ''}. Choose a password for your Bimbly sign-in.`
+    : `Choose a new password for your Bimbly sign-in${shop?.name ? ` at ${escapeHtml(shop.name)}` : ''}.`;
+
+  res.send(staffLinkPage(heading, `
+    <h1>${heading}</h1>
+    <p class="sub">${sub}</p>
+    <form id="form">
+      <div class="field">
+        <label for="email">Email (your username)</label>
+        <input type="email" id="email" value="${escapeHtml(staff.email)}" readonly autocomplete="username">
+      </div>
+      <div class="field">
+        <label for="password">New password</label>
+        <input type="password" id="password" required minlength="8" autocomplete="new-password" aria-describedby="pwrules">
+        <p id="pwrules" class="hint">At least 8 characters, with a capital letter, a number and a special character (like ! @ # $).</p>
+      </div>
+      <div class="field">
+        <label for="confirm">Confirm new password</label>
+        <input type="password" id="confirm" required minlength="8" autocomplete="new-password">
+      </div>
+      <button type="submit" id="btn">Save password and sign in</button>
+      <div class="msg msg--success" id="ok">Password saved. Signing you in…</div>
+      <div class="msg msg--error" id="err"></div>
+    </form>
+  <script>
+    const TOKEN = ${jsonForScript(token)};
+    document.getElementById('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const password = document.getElementById('password').value;
+      const confirm  = document.getElementById('confirm').value;
+      const ok = document.getElementById('ok'), err = document.getElementById('err'), btn = document.getElementById('btn');
+      ok.style.display = 'none'; err.style.display = 'none';
+      if (password !== confirm) { err.textContent = 'Passwords do not match.'; err.style.display = 'block'; return; }
+      btn.disabled = true; btn.textContent = 'Saving...';
+      try {
+        const res = await fetch('/auth/staff/set-password', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: TOKEN, password }),
+        });
+        const data = await res.json();
+        if (res.ok) {
+          ok.style.display = 'block'; btn.style.display = 'none';
+          window.location.href = data.redirect;
+        } else {
+          err.textContent = data.error || 'Something went wrong.'; err.style.display = 'block';
+          btn.disabled = false; btn.textContent = 'Save password and sign in';
+        }
+      } catch {
+        err.textContent = 'Network error. Please try again.'; err.style.display = 'block';
+        btn.disabled = false; btn.textContent = 'Save password and sign in';
+      }
+    });
+  </script>`));
+});
+
+router.post('/auth/staff/set-password', async (req, res) => {
+  const { token, password } = req.body || {};
+  if (!token || typeof password !== 'string') return res.status(400).json({ error: 'Enter a new password.' });
+  try {
+    const found = await staffFromLink(token);
+    if (found.error) return res.status(400).json({ error: STAFF_LINK_ERRORS[found.error] });
+    const pwErr = passwordError(password);
+    if (pwErr) return res.status(400).json({ error: pwErr });
+
+    const now = new Date().toISOString();
+    const { data: saved, error } = await supabase.from('staff_accounts')
+      .update({ password_hash: await bcrypt.hash(password, 10), password_changed_at: now })
+      .eq('id', found.staff.id).select().single();
+    if (error || !saved) throw error || new Error('not saved');
+    console.log(`🔑 Team member set their password: ${saved.member_name} (${saved.business_id})`);
+
+    // Sign them straight in when the shop's plan allows team sign-ins
+    const { data: business } = await supabase.from('businesses').select('id, plan').eq('id', saved.business_id).maybeSingle();
+    if (business && planAllowsStaff(business.plan)) {
+      await supabase.from('staff_accounts').update({ last_login_at: now }).eq('id', saved.id);
+      return res.json({ redirect: dashboardUrl({ token: staffToken(saved) }) });
+    }
+    return res.json({ redirect: loginUrl() });
+  } catch (err) {
+    console.error('❌ /auth/staff/set-password error:', err?.message);
+    return res.status(500).json({ error: 'We could not save your password. Please try again.' });
   }
 });
 

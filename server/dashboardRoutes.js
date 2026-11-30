@@ -20,6 +20,7 @@ function shopToday(business) {
 }
 const { passwordError, normalizeEmail } = require('./signupValidation');
 const { planAllowsStaff } = require('./staffAccess');
+const staffInvite = require('./staffInvite');
 const availability = require('./availabilityService');
 const { createCalendarEvent, deleteCalendarEvent, updateCalendarEvent } = require('./calendarService');
 const { sendCustomerSMS, sendCancellationSMS, sendRescheduleSMS } = require('./notificationService');
@@ -178,13 +179,29 @@ async function removeStaleLogins(businessId, team) {
   }
 }
 
-const loginOut = a => ({ id: a.id, member_name: a.member_name, email: a.email, last_login_at: a.last_login_at, created_at: a.created_at });
+const loginOut = a => ({
+  id: a.id, member_name: a.member_name, email: a.email, last_login_at: a.last_login_at, created_at: a.created_at,
+  has_password: !!a.password_hash, invite_sent_at: a.invite_sent_at || null,
+});
+
+// Email the invite and note when it went out. → null, or a message for the owner
+async function inviteAndRecord(business, account) {
+  try {
+    await staffInvite.sendInvite(business, account);
+    await supabase.from('staff_accounts').update({ invite_sent_at: new Date().toISOString() }).eq('id', account.id);
+    account.invite_sent_at = new Date().toISOString();
+    return null;
+  } catch (err) {
+    console.error('Team invite email error:', err.response?.body?.errors?.[0]?.message || err.message);
+    return 'The sign-in is saved, but we could not send the invite email. Open their sign-in and send the invite again in a minute.';
+  }
+}
 
 // GET /api/team/logins — who can sign in
 router.get('/api/team/logins', async (req, res) => {
   try {
     const { data, error } = await supabase.from('staff_accounts')
-      .select('id, member_name, email, last_login_at, created_at').eq('business_id', req.business.id);
+      .select('id, member_name, email, last_login_at, created_at, password_hash, invite_sent_at').eq('business_id', req.business.id);
     if (error) throw error;
     res.json({ logins: (data || []).map(loginOut), allowed: planAllowsStaff(req.business.plan) });
   } catch (err) {
@@ -193,14 +210,16 @@ router.get('/api/team/logins', async (req, res) => {
   }
 });
 
-// PUT /api/team/logins { memberName, email, password } — give a team member a sign-in,
-// or change its email and/or password. A new sign-in needs a password. A new password
-// signs them out everywhere.
+// PUT /api/team/logins { memberName, email, password, invite } — give a team member a
+// sign-in, or change its email and/or password. A new sign-in needs a password or an
+// invite (invite: true emails them a "set your password" link). A new password signs
+// them out everywhere.
 router.put('/api/team/logins', async (req, res) => {
   const body = req.body || {};
   const memberName = String(body.memberName || '').trim();
   const email = normalizeEmail(body.email);
   const password = typeof body.password === 'string' ? body.password : '';
+  const invite = body.invite === true;
 
   if (!planAllowsStaff(req.business.plan)) {
     return res.status(403).json({ error: 'Team member sign-in is part of the Starter and Pro plans.' });
@@ -218,7 +237,7 @@ router.put('/api/team/logins', async (req, res) => {
   try {
     const { data: existing } = await supabase.from('staff_accounts').select('*')
       .eq('business_id', req.business.id).eq('member_name', team[idx].name).maybeSingle();
-    if (!existing && !password) return res.status(400).json({ error: 'Set a password for them.' });
+    if (!existing && !password && !invite) return res.status(400).json({ error: 'Send them an invite, or set a password for them.' });
 
     // The email must not belong to a shop owner or another team member
     const [{ data: owner }, { data: other }] = await Promise.all([
@@ -243,10 +262,34 @@ router.put('/api/team/logins', async (req, res) => {
       throw error;
     }
     console.log(`🔑 Team sign-in ${existing ? 'updated' : 'created'} for ${saved.member_name} (${req.business.id})`);
-    res.json({ login: loginOut(saved) });
+    const inviteError = invite ? await inviteAndRecord(req.business, saved) : null;
+    res.json({ login: loginOut(saved), inviteSent: invite && !inviteError, inviteError });
   } catch (err) {
     console.error('PUT /api/team/logins error:', err.message);
     res.status(500).json({ error: 'We could not save this sign-in. Please try again.' });
+  }
+});
+
+// POST /api/team/logins/:id/invite — (re)send the invite email. If they already have a
+// password it's a welcome with an optional "set your own password" link.
+const INVITE_COOLDOWN_MS = 60 * 1000;
+router.post('/api/team/logins/:id/invite', async (req, res) => {
+  if (!planAllowsStaff(req.business.plan)) {
+    return res.status(403).json({ error: 'Team member sign-in is part of the Starter and Pro plans.' });
+  }
+  try {
+    const { data: account } = await supabase.from('staff_accounts').select('*')
+      .eq('id', req.params.id).eq('business_id', req.business.id).maybeSingle();
+    if (!account) return res.status(404).json({ error: 'Sign-in not found.' });
+    if (account.invite_sent_at && Date.now() - new Date(account.invite_sent_at).getTime() < INVITE_COOLDOWN_MS) {
+      return res.status(429).json({ error: 'An invite was just sent. Wait a minute before sending another.' });
+    }
+    const inviteError = await inviteAndRecord(req.business, account);
+    if (inviteError) return res.status(502).json({ error: 'We could not send the invite email. Please try again in a minute.' });
+    res.json({ login: loginOut(account) });
+  } catch (err) {
+    console.error('POST /api/team/logins/:id/invite error:', err.message);
+    res.status(500).json({ error: 'We could not send the invite. Please try again.' });
   }
 });
 

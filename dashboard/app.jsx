@@ -205,6 +205,7 @@ const ICONS = {
   refresh:  'M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6',
   trend:    'M3 17l6-6 4 4 8-8M14 7h7v7',
   edit:     'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+  mail:     'M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM2 6l10 7 10-7',
   bell:     'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0',
   arrow:    'M5 12h14M12 5l7 7-7 7',
 };
@@ -3089,6 +3090,7 @@ function TeamSettings({ business, onSaved, go }) {
                 : loginOf(m.name) ? (
                   <button type="button" className="team-login-on" onClick={() => setLoginFor(m)} aria-label={`Change sign-in for ${m.name}`}>
                     <span className="team-login-email">{loginOf(m.name).email}</span>
+                    {!loginOf(m.name).has_password && <span className="badge badge--amber">Invite sent</span>}
                     <span className="team-login-edit"><Icon name="edit" />Change</span>
                   </button>
                 ) : (
@@ -3130,24 +3132,37 @@ function TeamSettings({ business, onSaved, go }) {
   );
 }
 
-// Give a team member a dashboard sign-in, or change / remove it. They sign in with
-// this email and password and can't change either themselves.
+// Give a team member a dashboard sign-in, or change / remove it. New sign-ins default
+// to an email invite (they set their own password); the owner can set one instead.
 function TeamLoginDialog({ member, login, onClose, onChanged }) {
   const toast = useToast();
   const guess = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(member.calendarId || '') ? member.calendarId : '';
   const [email, setEmail] = useState(login?.email || guess);
+  const [how, setHow] = useState('invite'); // new sign-in: 'invite' | 'password'
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const first = member.name.split(/\s+/)[0];
+  const inviting = !login && how === 'invite';
 
   const save = async e => {
     e && e.preventDefault();
     setError(''); setBusy(true);
     try {
-      await api('/api/team/logins', { method: 'PUT', body: JSON.stringify({ memberName: member.name, email, password }) });
-      toast(login ? `Sign-in updated for ${member.name}` : `${member.name} can now sign in`);
+      const body = { memberName: member.name, email, password: inviting ? '' : password, invite: inviting };
+      const d = await api('/api/team/logins', { method: 'PUT', body: JSON.stringify(body) });
+      if (d.inviteError) toast(d.inviteError, 'error');
+      else toast(d.inviteSent ? `Invite sent to ${d.login.email}` : login ? `Sign-in updated for ${member.name}` : `${member.name} can now sign in`);
+      onChanged(); onClose();
+    } catch (err) { setError(err.message); setBusy(false); }
+  };
+  const resend = async () => {
+    setError(''); setBusy(true);
+    try {
+      const d = await api(`/api/team/logins/${login.id}/invite`, { method: 'POST' });
+      toast(`Invite sent to ${d.login.email}`);
       onChanged(); onClose();
     } catch (err) { setError(err.message); setBusy(false); }
   };
@@ -3169,30 +3184,72 @@ function TeamLoginDialog({ member, login, onClose, onChanged }) {
     );
   }
 
+  const status = !login ? null
+    : !login.has_password ? `Invite sent${login.invite_sent_at ? ` ${fmtSentAt(login.invite_sent_at)}` : ''}. ${first} hasn't set a password yet.`
+    : login.last_login_at ? `Last signed in ${fmtSentAt(login.last_login_at)}.`
+    : `${first} hasn't signed in yet.`;
+
   return (
     <Modal title={login ? `${member.name}'s sign-in` : `Give ${member.name} a sign-in`} onClose={onClose} actions={<>
       {login && <button type="button" className="btn btn--danger-outline team-login-remove" onClick={() => setConfirmRemove(true)} disabled={busy}>Remove sign-in</button>}
       <button type="button" className="btn btn--secondary" onClick={onClose} disabled={busy}>Cancel</button>
-      <button type="submit" form="team-login-form" className="btn btn--primary" disabled={busy}>{busy ? 'Saving…' : login ? 'Save' : 'Give sign-in'}</button>
+      <button type="submit" form="team-login-form" className="btn btn--primary" disabled={busy}>
+        {busy ? 'Saving…' : login ? 'Save' : inviting ? 'Send invite' : 'Give sign-in'}
+      </button>
     </>}>
-      <p>{member.name} will see the whole shop's bookings, walk-ins and clients. They can add, cancel and reassign bookings and mark them completed or no-show. They can't change settings, billing or their own sign-in.</p>
+      <p>{member.name} will see the whole shop's bookings, walk-ins and clients. They can add, cancel and reassign bookings and mark them completed or no-show. They can't change settings or billing.</p>
       <form id="team-login-form" className="stack team-login-form" style={{ gap: 14 }} onSubmit={save}>
         <Field label="Email (their username)" htmlFor="tl-email">
           <input id="tl-email" className="input" type="email" autoComplete="off" required value={email} onChange={e => setEmail(e.target.value)} />
         </Field>
-        <Field label={login ? 'New password' : 'Password'} optional={!!login} htmlFor="tl-pw"
-          hint={login ? 'Leave blank to keep their current password. A new password signs them out.' : '8 or more characters with a capital letter, a number and a special character.'}>
-          <div className="input-with-button">
-            <input id="tl-pw" className="input" type={show ? 'text' : 'password'} autoComplete="new-password" required={!login}
-              value={password} onChange={e => setPassword(e.target.value)} />
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setShow(v => !v)} aria-pressed={show}>{show ? 'Hide' : 'Show'}</button>
+        {!login && (
+          <fieldset className="team-login-how">
+            <legend className="field-label">Password</legend>
+            <label className="radio-row">
+              <input type="radio" name="tl-how" value="invite" checked={how === 'invite'} onChange={() => setHow('invite')} />
+              <span><strong>Email {first} an invite</strong><span className="muted"> They choose their own password. The link works for 7 days.</span></span>
+            </label>
+            <label className="radio-row">
+              <input type="radio" name="tl-how" value="password" checked={how === 'password'} onChange={() => setHow('password')} />
+              <span><strong>Set a password myself</strong><span className="muted"> For when you can tell them in person. No email is sent.</span></span>
+            </label>
+          </fieldset>
+        )}
+        {!inviting && (
+          <Field label={login ? 'New password' : 'Password'} optional={!!login} htmlFor="tl-pw"
+            hint={login ? 'Leave blank to keep their current password. A new password signs them out.' : '8 or more characters with a capital letter, a number and a special character.'}>
+            <div className="input-with-button">
+              <input id="tl-pw" className="input" type={show ? 'text' : 'password'} autoComplete="new-password" required={!login}
+                value={password} onChange={e => setPassword(e.target.value)} />
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => setShow(v => !v)} aria-pressed={show}>{show ? 'Hide' : 'Show'}</button>
+            </div>
+          </Field>
+        )}
+        {login && (
+          <div className="team-login-invite">
+            <p className="muted">{status} {login.has_password
+              ? `An invite email gives them the sign-in link, what they can do, and a link to set their own password.`
+              : `Send it again if they can't find it, or if the link expired.`}</p>
+            <button type="button" className="btn btn--secondary btn--sm" onClick={resend} disabled={busy || email !== login.email}>
+              <Icon name="mail" />{login.invite_sent_at ? 'Send invite again' : 'Send invite email'}
+            </button>
+            {email !== login.email && <p className="muted team-login-note">Save the new email first.</p>}
           </div>
-        </Field>
-        <p className="muted team-login-note">Share these with {member.name} yourself. They sign in at the usual Bimbly sign-in page.</p>
+        )}
+        {!login && how === 'password' && <p className="muted team-login-note">Share these with {first} yourself. They sign in at the usual Bimbly sign-in page. You can email them an invite later.</p>}
         {error && <Notice type="error">{error}</Notice>}
       </form>
     </Modal>
   );
+}
+
+// "on Nov 30" / "today at 1:34 PM" for sign-in status lines
+function fmtSentAt(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) return `today at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  return `on ${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
 }
 
 function BookingPageSettings({ business, onSaved, go }) {
