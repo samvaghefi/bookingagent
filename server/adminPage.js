@@ -56,6 +56,26 @@ const CSS = `
   .breakdown { text-align: left; font-size: .8125rem; color: var(--graphite-2); margin-top: 6px; line-height: 1.6; }
   .muted { color: var(--graphite-2); font-size: .9375rem; }
   [hidden] { display: none !important; }
+  .rbar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 12px; }
+  .rbtn { font: inherit; font-weight: 700; font-size: .9375rem; padding: 9px 16px; border-radius: 6px; border: 1px solid var(--ink-deep); background: var(--ink-deep); color: #fff; cursor: pointer; }
+  .rbtn:disabled { opacity: .55; cursor: default; }
+  .rbtn:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  .rgrid { display: grid; gap: 12px; grid-template-columns: 1fr; }
+  @media (min-width: 960px) { .rgrid { grid-template-columns: 340px 1fr; } }
+  .rlist { list-style: none; margin: 0; padding: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; max-height: 76vh; overflow-y: auto; }
+  .rlist li + li { border-top: 1px solid var(--rule); }
+  .rlist button { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 12px 14px; cursor: pointer; }
+  .rlist button:hover { background: var(--tint); }
+  .rlist button[aria-current=true] { background: var(--ink-soft); box-shadow: inset 3px 0 0 var(--ink-deep); }
+  .rlist button:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
+  .rlist .d { font-weight: 700; color: var(--graphite); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .rlist .m { font-size: .8125rem; color: var(--graphite-2); margin-top: 3px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .pill.research { background: #EAF6EF; border-color: #A9D8BB; color: #1F5E37; }
+  .pill.urgent { background: #FDECEA; border-color: #F2B8B0; color: #B4261A; }
+  .viewer { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; min-height: 60vh; }
+  .viewer .vh { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--rule); background: var(--tint); font-size: .9375rem; }
+  .viewer iframe { border: 0; width: 100%; flex: 1; min-height: 76vh; background: #fff; }
+  .viewer .empty { padding: 32px; }
 `;
 
 function adminPage({ email }) {
@@ -67,14 +87,15 @@ function adminPage({ email }) {
       <button role="tab" aria-selected="true" data-tab="overview">Overview</button>
       <button role="tab" aria-selected="false" data-tab="shops">Shops</button>
       <button role="tab" aria-selected="false" data-tab="calc">Pricing calculator</button>
+      <button role="tab" aria-selected="false" data-tab="research">Market research</button>
     </div>
-    <label class="muted">Period <select id="period">
+    <label class="muted" id="periodWrap">Period <select id="period">
       <option value="this_month">This month</option><option value="last_month">Last month</option>
       <option value="last_30">Last 30 days</option><option value="last_90">Last 90 days</option><option value="all">All time</option>
     </select></label>
   </div>
-  <div id="msgs"></div>
-  <p id="loading" class="muted">Loading…</p>
+  <div id="mainStatus"><div id="msgs"></div>
+  <p id="loading" class="muted">Loading…</p></div>
 
   <section id="tab-overview" role="tabpanel"></section>
   <section id="tab-shops" role="tabpanel" hidden>
@@ -83,6 +104,25 @@ function adminPage({ email }) {
     <p class="hint">Costs: Vapi (exact per call) + Twilio call minutes + texts (Twilio's price) + phone number + Stripe fees. Revenue is what Stripe actually charged in the period. "From Bimbly" = customers whose first booking at the shop was an AI call or online. Cancelled bookings aren't counted.</p>
   </section>
   <section id="tab-calc" role="tabpanel" hidden></section>
+  <section id="tab-research" role="tabpanel" hidden>
+    <div class="rbar">
+      <div class="tabs" role="group" aria-label="Which reports">
+        <button data-rtype="" aria-selected="true">All</button>
+        <button data-rtype="daily" aria-selected="false">Daily intel</button>
+        <button data-rtype="research" aria-selected="false">Research reports</button>
+      </div>
+      <div style="text-align:right">
+        <button class="rbtn" id="genResearch">Generate research report</button>
+        <div class="hint" id="genStatus" aria-live="polite"></div>
+      </div>
+    </div>
+    <div id="rmsgs"></div>
+    <div class="rgrid">
+      <ul class="rlist" id="rlist" aria-label="Reports"><li class="muted" style="padding:14px">Loading…</li></ul>
+      <div class="viewer" id="viewer"><p class="muted empty">Pick a report to read it here.</p></div>
+    </div>
+    <p class="hint" id="rfoot"></p>
+  </section>
 </div>
 <script>
 (function () {
@@ -98,10 +138,13 @@ function adminPage({ email }) {
   document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
   function showTab(t) {
     document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
-    ['overview', 'shops', 'calc'].forEach(x => { $('#tab-' + x).hidden = x !== t; });
+    ['overview', 'shops', 'calc', 'research'].forEach(x => { $('#tab-' + x).hidden = x !== t; });
+    $('#periodWrap').hidden = t === 'research';
+    $('#mainStatus').hidden = t === 'research';
     store.set('admin.tab', t);
+    if (t === 'research' && !reports) loadReports();
   }
-  showTab(store.get('admin.tab') || 'overview');
+  let reports = null;
 
   $('#period').value = store.get('admin.period') || 'this_month';
   $('#period').addEventListener('change', () => { store.set('admin.period', $('#period').value); load(); });
@@ -266,6 +309,89 @@ function adminPage({ email }) {
       '<h2>Profit per shop per month</h2><div class="scroll"><table><thead><tr><th>Calls</th>' + plans.map(([n, p]) => '<th>' + n + ' (C$' + p + ')</th>').join('') + '</tr></thead><tbody>' + perDay.map(row).join('') + '</tbody></table></div>';
   }
 
+  // ── Market research ───────────────────────────────────────────────────
+  let rtype = store.get('admin.rtype') || '';
+  let current = null;
+  const fmtDate = d => new Date(d + 'T12:00:00').toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  document.querySelectorAll('[data-rtype]').forEach(b => {
+    b.setAttribute('aria-selected', String(b.dataset.rtype === rtype));
+    b.addEventListener('click', () => {
+      rtype = b.dataset.rtype; store.set('admin.rtype', rtype);
+      document.querySelectorAll('[data-rtype]').forEach(x => x.setAttribute('aria-selected', String(x === b)));
+      loadReports();
+    });
+  });
+
+  async function loadReports() {
+    $('#rmsgs').innerHTML = '';
+    try {
+      const res = await fetch('/admin/api/reports' + (rtype ? '?type=' + rtype : ''), { credentials: 'same-origin' });
+      if (res.status === 401) { location.href = '/admin/login'; return; }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Couldn’t load the reports.');
+      reports = data.reports;
+      renderReports(data);
+    } catch (err) {
+      $('#rmsgs').innerHTML = '<div class="notice warn">' + esc(err.message) + '</div>';
+      $('#rlist').innerHTML = '';
+    }
+  }
+
+  function renderReports(data) {
+    const list = data.reports;
+    $('#rlist').innerHTML = list.length ? list.map(r =>
+      '<li><button data-rid="' + esc(r.id) + '" aria-current="' + (r.id === current) + '">' +
+        '<span class="d">' + esc(fmtDate(r.date)) +
+          (r.type === 'research' ? ' <span class="pill research">Research</span>' : ' <span class="pill">Daily · ' + r.changes + ' change' + (r.changes === 1 ? '' : 's') + '</span>') +
+          (r.urgent ? ' <span class="pill urgent">Urgent</span>' : '') + '</span>' +
+        '<span class="m">' + esc(r.urgent || r.summary) + '</span>' +
+      '</button></li>').join('')
+      : '<li class="muted" style="padding:14px">No reports yet.</li>';
+    document.querySelectorAll('[data-rid]').forEach(b => b.addEventListener('click', () => openReport(b.dataset.rid)));
+    const daily = list.filter(r => r.type === 'daily').length, research = list.length - daily;
+    $('#rfoot').textContent = list.length + ' saved report' + (list.length === 1 ? '' : 's') +
+      (rtype ? '' : ' (' + daily + ' daily, ' + research + ' research)') +
+      (data.quietDays && rtype !== 'research' ? '. ' + data.quietDays + ' daily runs found no changes and saved no report.' : '.');
+    setGenState(data.researchRunning);
+    if (!current && list.length) openReport(list[0].id);
+  }
+
+  function openReport(id) {
+    const r = (reports || []).find(x => x.id === id);
+    if (!r) return;
+    current = id;
+    document.querySelectorAll('[data-rid]').forEach(b => b.setAttribute('aria-current', String(b.dataset.rid === id)));
+    const url = '/admin/reports/' + encodeURIComponent(id);
+    $('#viewer').innerHTML = '<div class="vh"><strong>' + (r.type === 'research' ? 'Research report' : 'Daily intel') + ' · ' + esc(fmtDate(r.date)) + '</strong>' +
+      '<a href="' + url + '" target="_blank" rel="noopener">Open in a new tab</a></div>' +
+      '<iframe src="' + url + '" title="' + esc((r.type === 'research' ? 'Research report ' : 'Daily intel ') + r.date) + '" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>';
+  }
+
+  function setGenState(running) {
+    const btn = $('#genResearch');
+    btn.disabled = !!running;
+    btn.textContent = running ? 'Research report in progress…' : 'Generate research report';
+    $('#genStatus').textContent = running
+      ? 'Started ' + new Date(running.startedAt).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' }) + '. Takes about 20 minutes; it shows up here and in your email when done.'
+      : '';
+  }
+
+  $('#genResearch').addEventListener('click', async () => {
+    $('#genResearch').disabled = true;
+    try {
+      const res = await fetch('/admin/api/research-report', { method: 'POST', credentials: 'same-origin' });
+      if (res.status === 401) { location.href = '/admin/login'; return; }
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409) { setGenState({ startedAt: data.startedAt }); return; }
+      if (!res.ok) throw new Error(data.error || 'Couldn’t start the report.');
+      setGenState({ startedAt: data.startedAt });
+    } catch (err) {
+      $('#genResearch').disabled = false;
+      $('#rmsgs').innerHTML = '<div class="notice warn">' + esc(err.message) + '</div>';
+    }
+  });
+
+  showTab(store.get('admin.tab') || 'overview');
   load();
 })();
 </script></body></html>`;

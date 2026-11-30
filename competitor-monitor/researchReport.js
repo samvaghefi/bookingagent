@@ -13,6 +13,7 @@ const path = require('path');
 const fs = require('fs');
 const axios = require('axios');
 const sgMail = require('@sendgrid/mail');
+const { createClient } = require('@supabase/supabase-js');
 const competitors = require('./competitors');
 const bimblyContext = require('./bimbly-context');
 
@@ -24,6 +25,23 @@ const FROM_EMAIL = 'hello@bimblyai.com';
 const TO_EMAIL = 'vaghefi@gmail.com';
 const RESEARCH_MODEL = 'claude-sonnet-4-20250514';
 const SYSTEM_PROMPT = 'You are a sharp product analyst researching SaaS competitors for bimblyai, an AI voice receptionist for independent barbershops, hair salons, and nail salons in Canada. Research thoroughly and be specific with pricing numbers, feature lists, and target markets. No fluff.';
+
+// Saved in competitor_report_log (report_type 'research') so the admin console
+// can show every report, not just the email. Never throws: the email still goes out.
+async function saveReport(fields, id) {
+  try {
+    const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY);
+    const q = id
+      ? supabase.from('competitor_report_log').update(fields).eq('id', id)
+      : supabase.from('competitor_report_log').insert({ report_type: 'research', ...fields });
+    const { data, error } = await q.select('id').maybeSingle();
+    if (error) throw error;
+    return data && data.id;
+  } catch (err) {
+    console.error(`[db] Couldn't save the research report: ${err.message}`);
+    return id || null;
+  }
+}
 
 // ─── Anthropic helper ─────────────────────────────────────────────────────────
 
@@ -391,6 +409,16 @@ async function generateResearchReport() {
   // Step 3 — Build HTML
   console.log('\nBuilding HTML report...');
   const reportHtml = buildReportHtml(researchResults, analysis, dateStr);
+  const failed = researchResults.filter(r => r.error).length;
+  const savedId = await saveReport({
+    run_date: dateStr,
+    changes_detected: researchResults.length - failed,
+    email_sent: false,
+    report_summary: `Research report: ${researchResults.length - failed} of ${competitors.length} competitors researched` + (failed ? ` (${failed} failed)` : '')
+      + (analysis && analysis.executiveSummary ? `. ${String(analysis.executiveSummary).slice(0, 1500)}` : ''),
+    report_html: reportHtml,
+    urgent_flag: null,
+  });
 
   // Step 4 — Generate PDF
   const pdfPath = `/tmp/bimblyai-research-${dateStr}.pdf`;
@@ -457,6 +485,7 @@ async function generateResearchReport() {
 
   await sgMail.send(msg);
   console.log(`Email sent to ${TO_EMAIL}`);
+  if (savedId) await saveReport({ email_sent: true }, savedId);
 
   // Step 6 — Cleanup
   if (pdfGenerated && fs.existsSync(pdfPath)) {

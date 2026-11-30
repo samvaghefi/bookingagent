@@ -19,6 +19,7 @@ const { authHead, LOGO } = require('./authPageStyles');
 const { escapeHtml } = require('./security');
 const { loadReport } = require('./adminData');
 const { adminPage } = require('./adminPage');
+const { mountReportRoutes } = require('./adminReports');
 
 const router = express.Router();
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
@@ -127,6 +128,9 @@ router.post('/admin/api/shops/:id/exclude', requireAdmin, async (req, res) => {
   console.log(`Admin ${req.admin.email}: shop ${req.params.id} ${exclude ? 'left out of' : 'counted in'} totals`);
   res.json({ success: true, exclude });
 });
+
+// Market research tab: daily intel + research reports
+mountReportRoutes(router, requireAdmin);
 
 module.exports = router;
 module.exports.requireAdmin = requireAdmin;
