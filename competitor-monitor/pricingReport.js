@@ -264,7 +264,7 @@ Give: where each Bimbly plan sits against the closest competitor tiers (count an
 // ─── HTML ─────────────────────────────────────────────────────────────────────
 
 const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const cad = n => (n == null ? '–' : `${n < 0 ? '−' : ''}C$${Math.abs(n).toFixed(2)}`);
+const cad = (n, d = 2) => (n == null ? '–' : `${n < 0 ? '−' : ''}C$${Math.abs(n).toFixed(d)}`);
 const MODEL_LABEL = { fixed_monthly: 'Fixed monthly', per_staff: 'Per staff member', fixed_plus_usage: 'Monthly + usage', tiered_included_usage: 'Tiers with included usage', free_plus_fees: 'Free + fees', commission: 'Commission', custom_quote: 'Custom quote', other: 'Other' };
 const AVAIL_LABEL = { yes: '✓', no: '✗', add_on: 'Add-on', beta: 'Beta', unknown: '?' };
 const PER_LABEL = { month: '/mo', month_per_staff: '/staff/mo', month_billed_annually: '/mo (annual)', free: 'free', custom_quote: 'quote', other: '' };
@@ -282,7 +282,7 @@ function buildHtml({ research, failed, analysis, unit, dateStr }) {
   const priceRows = ok.flatMap(c => c.tiers.map((t, i) => [
     i === 0 ? `<strong>${esc(c.name)}</strong><div class="sub">${esc(MODEL_LABEL[c.pricingModel] || c.pricingModel)}</div>` : '',
     esc(t.tier),
-    t.price == null ? `<span class="sub">${esc(t.priceNote || 'not published')}</span>` : `${esc(t.currency)} ${t.price}${esc(PER_LABEL[t.per] || '')}${t.currency !== 'CAD' && toCad(t, unit) != null ? `<div class="sub">≈ ${cad(toCad(t, unit))}</div>` : ''}`,
+    t.per === 'free' || t.price === 0 ? 'Free' : t.price == null ? `<span class="sub">${esc(t.priceNote || 'not published')}</span>` : `${esc(t.currency)} ${t.price}${esc(PER_LABEL[t.per] || '')}${t.currency !== 'CAD' && toCad(t, unit) != null ? `<div class="sub">≈ ${cad(toCad(t, unit))}</div>` : ''}`,
     esc(t.staffIncluded),
     esc(t.keyFeatures.slice(0, 4).join(' · ')),
     i === 0 ? `${esc(AVAIL_LABEL[c.aiReceptionist.offered] || c.aiReceptionist.offered)} ${esc(c.aiReceptionist.product)}<div class="sub">${esc(c.aiReceptionist.price)}</div>` : '',
@@ -368,7 +368,7 @@ function buildHtml({ research, failed, analysis, unit, dateStr }) {
 <div class="card" style="margin-top:12px"><strong>Why</strong>${list(rec.why)}<br><strong>Risks</strong>${list(rec.risks)}<br><strong>How to test it</strong>${list(rec.howToTest)}</div>
 
 <h2>Profit per shop per month: today vs recommended</h2>
-<p class="sub">Calculated from Bimbly's real costs (${cad(unit.costPerMinute)} per call minute from ${esc(unit.source)}, ${cad(unit.costPerText)} per text, ${unit.avgCallMinutes} min per call, ${Math.round(unit.bookingRate * 100)}% of calls book, phone number and Stripe fees). Fixed monthly costs (hosting etc.) not included.</p>
+<p class="sub">Calculated from Bimbly's real costs (${cad(unit.costPerMinute, 3)} per call minute from ${esc(unit.source)}, ${cad(unit.costPerText, 3)} per text, ${unit.avgCallMinutes} min per call, ${Math.round(unit.bookingRate * 100)}% of calls book, phone number and Stripe fees). Fixed monthly costs (hosting etc.) not included.</p>
 <div class="scroll">${table(['Calls', ...PLAN_ORDER.flatMap(k => [`${plan(k).name} today`, `${plan(k).name} recommended`])], profitRows, 'num')}</div>
 
 <h2>Where each Bimbly plan sits</h2>

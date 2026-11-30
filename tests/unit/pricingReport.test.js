@@ -81,6 +81,7 @@ describe('buildHtml', () => {
     expect(html).toContain('Ask sales');
     expect(html).toContain('Not researched (errors): Resurva (timeout)');
     expect(html).toContain('C$49'); // recommended Solo price
+    expect(html).toContain('C$0.045 per text'); // unit costs keep 3 decimals
   });
   test('escapes researched text and drops non-web links', () => {
     expect(html).not.toContain('Squire <b>');
