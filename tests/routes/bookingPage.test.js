@@ -68,6 +68,7 @@ function buildApp(supabaseMock) {
   jest.doMock('../../server/notificationService', () => ({
     sendCustomerSMS: jest.fn().mockResolvedValue(null),
     sendOwnerEmail:  jest.fn().mockResolvedValue(null),
+    sendDepositSMS:  jest.fn().mockResolvedValue(true),
   }));
   jest.doMock('../../server/depositService', () => ({
     createDepositToken: jest.fn().mockReturnValue('tok_test'),
@@ -365,11 +366,30 @@ describe('POST /api/book/:businessId', () => {
     });
   });
 
-  test('deposit_required: true and deposit_url set when deposits are on and Stripe is connected', () => {
-    return request(bookingApp({ deposit_enabled: true, deposit_amount: 2000, ...CONNECTED })).post('/api/book/biz-123').send(VALID_BODY).then(res => {
-      expect(res.body.deposit_required).toBe(true);
-      expect(res.body.deposit_url).toBeDefined();
-    });
+  test('deposits on: straight to Stripe\'s card page, no text until the card is saved', async () => {
+    const app = bookingApp({ deposit_enabled: true, deposit_amount: 2000, ...CONNECTED });
+    const payments = require('../../server/paymentsService');
+    payments.createDepositCheckout = jest.fn().mockResolvedValue('https://checkout.stripe.com/c/setup/cs_dep');
+    const notifications = require('../../server/notificationService');
+    const res = await request(app).post('/api/book/biz-123').send(VALID_BODY);
+    expect(res.body.deposit_required).toBe(true);
+    expect(res.body.deposit_url).toMatch(/checkout\.stripe\.com/);
+    expect(payments.createDepositCheckout).toHaveBeenCalledWith(expect.anything(), expect.anything(), { hold: true });
+    await new Promise(r => setImmediate(r));
+    expect(notifications.sendCustomerSMS).not.toHaveBeenCalled();
+  });
+
+  test('deposits on but Stripe fails: still booked, deposit link sent by text', async () => {
+    const app = bookingApp({ deposit_enabled: true, deposit_amount: 2000, ...CONNECTED });
+    const payments = require('../../server/paymentsService');
+    payments.createDepositCheckout = jest.fn().mockRejectedValue(new Error('stripe down'));
+    const notifications = require('../../server/notificationService');
+    const res = await request(app).post('/api/book/biz-123').send(VALID_BODY);
+    expect(res.status).toBe(200);
+    expect(res.body.deposit_required).toBe(false);
+    await new Promise(r => setTimeout(r, 20));
+    expect(notifications.sendCustomerSMS).toHaveBeenCalled();
+    expect(notifications.sendDepositSMS).toHaveBeenCalled();
   });
 
   test('404 when business not found', () => {
@@ -475,11 +495,13 @@ describe('Online payments on the booking page', () => {
     expect(notifications.sendCustomerSMS).toHaveBeenCalled();
   });
 
-  test('optional + pay now: Stripe link, booking already confirmed', async () => {
-    const { app, inserted } = payApp({ online_payment: 'optional' });
+  test('optional + pay now: Stripe link, no text until they pay or leave Stripe', async () => {
+    const { app, inserted, notifications } = payApp({ online_payment: 'optional' });
     const res = await request(app).post('/api/book/biz-123').send({ ...VALID_BODY, payOnline: true });
     expect(res.body.payment_url).toBeDefined();
     expect(inserted[0]).toMatchObject({ payment_status: 'pending', payment_required: false });
+    await new Promise(r => setImmediate(r));
+    expect(notifications.sendCustomerSMS).not.toHaveBeenCalled();
   });
 
   test('required but Stripe fails: booking is not kept', async () => {

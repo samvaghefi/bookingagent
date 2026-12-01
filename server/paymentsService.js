@@ -210,7 +210,18 @@ async function refundBooking(business, booking) {
 
 // ── No-show deposits (card saved on the shop's account, charged only on a no-show) ──
 
-async function createDepositCheckout(business, booking) {
+function depositText(business) {
+  const amt = `CA$${(business.deposit_amount / 100).toFixed(2).replace(/\.00$/, '')}`;
+  return `${business.name} keeps this card on file for a ${amt} no-show fee. You won't be charged unless you miss your appointment.`;
+}
+
+/**
+ * Stripe page that saves the customer's card for the no-show deposit (nothing is charged).
+ * hold: an online booking waiting for this card. Its texts are sent once the card is
+ * saved, and it is cancelled (time released) if the page expires first. Deposit links
+ * sent by text after a confirmed booking (phone calls) never cancel anything.
+ */
+async function createDepositCheckout(business, booking, { hold = false } = {}) {
   const stripe = stripeFor(business);
   const o = opts(business);
   let customerId = booking.stripe_account_id === business.stripe_connect_account_id ? booking.stripe_customer_id : null;
@@ -232,10 +243,13 @@ async function createDepositCheckout(business, booking) {
     currency: 'cad',
     payment_method_types: ['card'],
     customer: customerId,
-    metadata: { kind: 'deposit', booking_id: booking.id, business_id: business.id },
-    success_url: customerUrl('/deposit/success'),
-    cancel_url: customerUrl('/deposit/cancel'),
+    metadata: { kind: 'deposit', booking_id: booking.id, business_id: business.id, ...(hold ? { hold: '1' } : {}) },
+    custom_text: { submit: { message: depositText(business) } },
+    expires_at: Math.floor(Date.now() / 1000) + PAY_WINDOW_MIN * 60 + 60,
+    success_url: customerUrl(`/deposit/done?t=${payToken(booking.id)}`),
+    cancel_url: customerUrl(`/deposit/back?t=${payToken(booking.id)}`),
   }, o);
+  await supabase.from('bookings').update({ stripe_checkout_session_id: session.id }).eq('id', booking.id);
   return session.url;
 }
 
@@ -303,20 +317,35 @@ async function handleConnectEvent(event, hooks = {}) {
   if (!booking || booking.business_id !== business.id) return 'ignored: booking not found';
 
   if (event.type === 'checkout.session.completed' && kind === 'deposit') {
+    if (booking.deposit_status === 'secured') return 'ignored';
     const setupIntent = await stripeFor(business).setupIntents.retrieve(obj.setup_intent, opts(business));
-    await supabase.from('bookings').update({
+    // Only the first of webhook / return-page sync wins, so the texts go out once
+    const { data: won } = await supabase.from('bookings').update({
       deposit_status: 'secured',
       stripe_customer_id: obj.customer,
       stripe_payment_method_id: setupIntent.payment_method,
       stripe_setup_intent_id: obj.setup_intent,
       stripe_account_id: event.account,
-    }).eq('id', booking.id);
+    }).eq('id', booking.id).neq('deposit_status', 'secured').select('id');
+    if (!won || !won.length) return 'ignored';
+    // An online booking waiting for this card is confirmed now (texts, calendar)
+    if (obj.metadata.hold === '1' && booking.status !== 'cancelled' && hooks.onPaid) await hooks.onPaid(business, booking);
     return 'deposit secured';
+  }
+
+  if (event.type === 'checkout.session.expired' && kind === 'deposit') {
+    if (obj.metadata.hold !== '1' || booking.deposit_status !== 'pending' || booking.stripe_checkout_session_id !== obj.id) return 'ignored';
+    await supabase.from('bookings').update({
+      deposit_status: 'none', status: 'cancelled', cancelled_at: new Date().toISOString(),
+    }).eq('id', booking.id);
+    return 'booking without deposit cancelled';
   }
 
   if (event.type === 'checkout.session.completed' && kind === 'booking_payment') {
     if (obj.payment_status !== 'paid' || booking.payment_status === 'paid') return 'ignored';
-    const wasWaiting = booking.payment_status === 'pending' && booking.payment_required;
+    // Online-payment bookings wait for Stripe before their texts go out
+    // (optional "Pay now" bookings made before 2026-12-01 were texted straight away: sms_sent)
+    const wasWaiting = booking.payment_status === 'pending' && (booking.payment_required || !booking.sms_sent);
     const update = {
       payment_status: 'paid',
       paid_at: new Date().toISOString(),
@@ -340,6 +369,8 @@ async function handleConnectEvent(event, hooks = {}) {
       return 'unpaid booking cancelled';
     }
     await supabase.from('bookings').update({ payment_status: 'pay_in_person' }).eq('id', booking.id);
+    // Chose "Pay now" but left Stripe: confirmed to pay at the shop (with the deposit link if deposits are on)
+    if (booking.status !== 'cancelled' && hooks.onPayLater) await hooks.onPayLater(business, { ...booking, payment_status: 'pay_in_person' });
     return 'pay in person';
   }
 
@@ -362,8 +393,25 @@ async function syncBookingPayment(business, booking, hooks = {}) {
   return handleConnectEvent({ type: 'checkout.session.completed', account, data: { object: session } }, hooks);
 }
 
+// Same for the deposit card page (when the customer comes back from Stripe)
+async function syncDeposit(business, booking, hooks = {}) {
+  if (!booking || booking.deposit_status !== 'pending' || !booking.stripe_checkout_session_id) return 'nothing to check';
+  const account = booking.stripe_account_id || business.stripe_connect_account_id;
+  const session = await stripeFor(business).checkout.sessions.retrieve(booking.stripe_checkout_session_id, { stripeAccount: account });
+  if (session.mode !== 'setup' || session.status !== 'complete') return 'not saved yet';
+  return handleConnectEvent({ type: 'checkout.session.completed', account, data: { object: session } }, hooks);
+}
+
+// The open deposit page for a booking, or null
+async function openDepositUrl(business, booking) {
+  if (!booking.stripe_checkout_session_id) return null;
+  const account = booking.stripe_account_id || business.stripe_connect_account_id;
+  const session = await stripeFor(business).checkout.sessions.retrieve(booking.stripe_checkout_session_id, { stripeAccount: account });
+  return session.mode === 'setup' && session.status === 'open' ? session.url : null;
+}
+
 module.exports = {
-  syncBookingPayment,
+  syncBookingPayment, syncDeposit, openDepositUrl, depositText,
   stripeFor, modeFor, paymentsAvailable, connectReady, depositsActive, onlinePaymentMode,
   onboardingLink, refreshStatus, stripeDashboardLink, statusFromAccount,
   priceServices, payToken, readPayToken, createBookingCheckout, refundBooking,

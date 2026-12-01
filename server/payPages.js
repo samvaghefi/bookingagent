@@ -104,6 +104,9 @@ function icsFile(business, booking) {
  */
 function confirmationPage(business, booking, { icsHref } = {}) {
   const paid = booking.payment_status === 'paid';
+  const cardSaved = !paid && booking.deposit_status === 'secured';
+  const done = paid || cardSaved;
+  const waitTitle = booking.payment_status !== 'pending' && booking.deposit_status === 'pending' ? 'Confirming your card' : 'Confirming your payment';
   const rows = [
     ['Service', services(booking)],
     ['When', whenText(business, booking)],
@@ -120,27 +123,31 @@ function confirmationPage(business, booking, { icsHref } = {}) {
     }
     amountRows.push([paid ? 'Paid' : 'Amount', money(booking.payment_amount), 'total']);
   }
+  if (cardSaved && business.deposit_amount) {
+    amountRows.push(['Payment', 'At the shop', 'total']);
+    amountRows.push(['No-show fee', `${money(business.deposit_amount)}, only if you miss it`]);
+  }
   const summary = `<div class="pp-summary">`
     + rows.map(([k, v]) => `<div class="pp-row"><span>${escapeHtml(k)}</span><span>${escapeHtml(v)}</span></div>`).join('')
     + amountRows.map(([k, v, cls]) => `<div class="pp-row${cls ? ' pp-row--total' : ''}"><span>${escapeHtml(k)}</span><span>${escapeHtml(v)}</span></div>`).join('')
     + `</div>`;
 
   const gcal = googleCalendarUrl(business, booking);
-  const actions = paid ? `<div class="pp-actions">`
+  const actions = done ? `<div class="pp-actions">`
     + (gcal ? `<a class="pp-btn pp-btn--primary" href="${escapeHtml(gcal)}" target="_blank" rel="noopener">Add to Google Calendar</a>` : '')
     + (icsHref ? `<a class="pp-btn pp-btn--secondary" href="${escapeHtml(icsHref)}">Add to Apple or Outlook calendar</a>` : '')
     + `</div>` : '';
 
   const inner = header(business)
-    + (paid
+    + (done
       ? `<div class="pp-icon pp-icon--ok" aria-hidden="true">✓</div><h1 class="pp-title">You're booked</h1>`
-        + `<p class="pp-sub">Your payment went through and your appointment is confirmed. We've sent the details to your phone.</p>`
-      : `<div class="pp-icon pp-icon--wait" aria-hidden="true">…</div><h1 class="pp-title">Confirming your payment</h1>`
+        + `<p class="pp-sub">${paid ? 'Your payment went through' : 'Your card is saved'} and your appointment is confirmed. We've sent the details to your phone.</p>`
+      : `<div class="pp-icon pp-icon--wait" aria-hidden="true">…</div><h1 class="pp-title">${waitTitle}</h1>`
         + `<p class="pp-sub">This usually takes a few seconds. This page will update by itself.</p>`)
     + summary + actions
     + `<p class="pp-note">Need to change or cancel? Contact ${escapeHtml(business.name)}${business.phone ? ` at <a href="tel:${escapeHtml(business.phone)}">${escapeHtml(fmtPhone(business.phone))}</a>` : ''}.`
     + `</p>`;
-  return shell(paid ? "You're booked" : 'Confirming your payment', inner, { refresh: paid ? null : 4 });
+  return shell(done ? "You're booked" : waitTitle, inner, { refresh: done ? null : 4 });
 }
 
 // Short message page: title, text, optional button

@@ -270,6 +270,8 @@ app.post('/billing/connect-webhook', express.raw({ type: 'application/json' }), 
   try {
     const result = await payments.handleConnectEvent(event, {
       onPaid: (business, booking) => require('./bookingPageRoutes').notifyBooking(business, booking),
+      onPayLater: (business, booking) => require('./bookingPageRoutes').notifyBooking(business, booking,
+        { depositLink: payments.depositsActive(business) }),
     });
     console.log(`🔔 Stripe Connect ${event.type} (${event.account}): ${result}`);
   } catch (err) {
@@ -290,7 +292,9 @@ app.get('/deposit/cancel', (req, res) => {
   res.status(200).send(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Deposit Pending</title><style>body{font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#f9fafb}div{text-align:center;max-width:400px;padding:2rem}</style></head><body><div><h2>No problem!</h2><p>Your link is still valid. Tap the link in your text message to submit your deposit.</p></div></body></html>`);
 });
 
-app.get('/deposit/:token', async (req, res) => {
+app.get('/deposit/:token', async (req, res, next) => {
+  // /deposit/done and /deposit/back live in bookingPageRoutes
+  if (req.params.token === 'done' || req.params.token === 'back') return next();
   let payload;
   try {
     payload = jwt.verify(req.params.token, process.env.JWT_SECRET);

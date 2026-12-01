@@ -6,10 +6,11 @@ const { createClient } = require('@supabase/supabase-js');
 const { DateTime } = require('luxon');
 const { createCalendarEvent } = require('./calendarService');
 const availability = require('./availabilityService');
-const { sendCustomerSMS, sendOwnerEmail }  = require('./notificationService');
+const { sendCustomerSMS, sendOwnerEmail, sendDepositSMS } = require('./notificationService');
 const { maybeScheduleReminder }            = require('./reminderService');
 const { createDepositToken }               = require('./depositService');
 const payments                             = require('./paymentsService');
+const { customerUrl }                      = require('./appUrl');
 const { ensureClient }                     = require('./clientService'); // already exists at server/depositService.js
 
 const router   = express.Router();
@@ -243,8 +244,11 @@ router.post('/api/book/:businessId', async (req, res) => {
     // Add the customer to the shop's client list (never blocks the booking)
     await ensureClient(business.id, { name: booking.customer_name, phone: booking.customer_phone });
 
-    // A booking that must be paid first is confirmed (texts, calendar) once Stripe says it's paid
-    if (!record.payment_required) notifyBooking(business, booking);
+    // Texts, owner email and calendar wait while the customer is on Stripe: until they've
+    // paid (or, for "Pay now" when paying is optional, until they give up and pay at the
+    // shop) and, with deposits on, until their card is saved. Otherwise they'd get
+    // "you're booked" before finishing, and leaving Stripe would skip the deposit.
+    if (!priced && !wantsDeposit) notifyBooking(business, booking);
 
     if (priced) {
       try {
@@ -257,18 +261,23 @@ router.post('/api/book/:businessId', async (req, res) => {
           return res.status(502).json({ error: 'Online payment is not working right now, so the booking was not made. Please try again or call the shop.' });
         }
         await supabase.from('bookings').update({ payment_status: 'pay_in_person' }).eq('id', booking.id);
+        notifyBooking(business, booking, { depositLink: payments.depositsActive(business) });
         return res.json({ success: true, bookingId: booking.id, payment_required: false, payment_failed: true });
       }
     }
 
     if (wantsDeposit) {
-      const token = createDepositToken(booking);
-      return res.json({
-        success: true,
-        bookingId: booking.id,
-        deposit_required: true,
-        deposit_url: `/deposit/${token}`,
-      });
+      // Straight to Stripe's card page; the booking is confirmed (texts) once the card is saved,
+      // and released if they don't finish within 30 minutes
+      try {
+        const depositUrl = await payments.createDepositCheckout(business, booking, { hold: true });
+        return res.json({ success: true, bookingId: booking.id, deposit_required: true, deposit_url: depositUrl });
+      } catch (depErr) {
+        console.error('⚠️  Could not start the deposit page:', depErr.message);
+        // Keep the booking and text the deposit link instead
+        notifyBooking(business, booking, { depositLink: true });
+        return res.json({ success: true, bookingId: booking.id, deposit_required: false });
+      }
     }
 
     res.json({ success: true, bookingId: booking.id, deposit_required: false });
@@ -278,11 +287,18 @@ router.post('/api/book/:businessId', async (req, res) => {
   }
 });
 
-// Confirmation text, owner email, calendar event, reminder (never throws, never blocks)
-function notifyBooking(business, booking) {
+// Confirmation text, owner email, calendar event, reminder (never throws, never blocks).
+// depositLink: also text the no-show deposit link (they chose "Pay now", then left Stripe
+// without paying, so their card was never saved).
+function notifyBooking(business, booking, { depositLink = false } = {}) {
   (async () => {
     try {
       await sendCustomerSMS(business, booking);
+      if (depositLink) {
+        await supabase.from('bookings').update({ deposit_status: 'pending' }).eq('id', booking.id);
+        await sendDepositSMS(booking.customer_phone, booking.customer_name, business.name,
+          business.deposit_amount / 100, customerUrl(`/deposit/${createDepositToken(booking)}`), business.twilio_phone);
+      }
       await sendOwnerEmail(business, booking);
       await createCalendarEvent(business, booking);
       await maybeScheduleReminder(business, booking);
@@ -325,6 +341,51 @@ router.get('/pay/done', async (req, res) => {
     return res.send(payPages.messagePage(business, 'Booking not held', 'The time was released because payment wasn\'t completed in time. Please book again.', payPages.bookAgainLink(business)));
   }
   res.send(payPages.confirmationPage(business, booking, { icsHref: `/pay/ics?t=${encodeURIComponent(token)}` }));
+});
+
+// After Stripe's deposit card page (success). Asks Stripe directly too, like /pay/done.
+router.get('/deposit/done', async (req, res) => {
+  let bookingId;
+  try { bookingId = payments.readPayToken(String(req.query.t || '')); } catch {
+    return res.status(400).send(payPages.messagePage(null, 'This link has expired', 'Check your text messages for your booking details.'));
+  }
+  let { booking, business } = await bookingAndShop(bookingId);
+  if (!booking || !business) return res.status(404).send(payPages.messagePage(null, 'Booking not found', 'Please contact the shop.'));
+  try {
+    const r = await payments.syncDeposit(business, booking, { onPaid: notifyBooking });
+    if (r === 'deposit secured') ({ booking } = await bookingAndShop(bookingId));
+  } catch (e) {
+    console.error('⚠️  Could not check the deposit with Stripe:', e.message);
+  }
+  if (booking.status === 'cancelled') {
+    return res.send(payPages.messagePage(business, 'Booking not held', "The time was released because the card wasn't added in time. Please book again.", payPages.bookAgainLink(business)));
+  }
+  res.send(payPages.confirmationPage(business, booking, { icsHref: `/pay/ics?t=${encodeURIComponent(String(req.query.t))}` }));
+});
+
+// Stripe's "back" link from the deposit card page
+router.get('/deposit/back', async (req, res) => {
+  let bookingId;
+  try { bookingId = payments.readPayToken(String(req.query.t || '')); } catch {
+    return res.status(400).send(payPages.messagePage(null, 'This link has expired', 'If you still want the appointment, please book again.'));
+  }
+  try {
+    const { booking, business } = await bookingAndShop(bookingId);
+    if (!booking || !business) return res.status(404).send(payPages.messagePage(null, 'Booking not found', 'Please contact the shop.'));
+    if (booking.deposit_status === 'secured') return res.redirect(303, `/deposit/done?t=${encodeURIComponent(String(req.query.t))}`);
+    if (booking.status === 'cancelled') {
+      return res.send(payPages.messagePage(business, 'Booking not held', "The time was released because the card wasn't added in time. Please book again.", payPages.bookAgainLink(business)));
+    }
+    const url = booking.deposit_status === 'pending' && payments.depositsActive(business) && await payments.openDepositUrl(business, booking);
+    if (!url) return res.send(payPages.messagePage(business, "You're booked", `Your appointment on ${payPages.whenText(business, booking)} is confirmed.`, null, 'ok'));
+    const amt = `$${(business.deposit_amount / 100).toFixed(2).replace(/\.00$/, '')}`;
+    res.send(payPages.messagePage(business, 'Card not added yet',
+      `Your time is held for ${payments.PAY_WINDOW_MIN} minutes. Add a card to confirm your appointment. It's only charged ${amt} if you miss your appointment.`,
+      { href: url, label: 'Add card' }, 'wait'));
+  } catch (err) {
+    console.error('GET /deposit/back error:', err.message);
+    res.status(500).send(payPages.messagePage(null, 'Something went wrong', 'Please try again in a moment or contact the shop.'));
+  }
 });
 
 // Calendar file for the confirmation page

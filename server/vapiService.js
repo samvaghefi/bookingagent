@@ -237,7 +237,7 @@ function buildSystemPrompt(business, { services = [], businessHours = null } = {
     const amountDollars = business.deposit_amount != null
       ? (business.deposit_amount / 100).toFixed(0)
       : '25';
-    depositPolicyText = `DEPOSIT POLICY:\nThis business requires a CA$${amountDollars} deposit to hold appointments. After the booking is confirmed, the customer will receive a text message with a secure payment link. Let them know their appointment is not confirmed until the deposit is paid. If asked, the deposit is applied toward their service cost.`;
+    depositPolicyText = `DEPOSIT POLICY:\nThis business holds appointments with a CA$${amountDollars} no-show fee. After the booking, the customer gets a text with a secure link to add a card. Nothing is charged now: the card is only charged CA$${amountDollars} if they miss the appointment. They still pay for the service at the shop.`;
   }
 
   let prompt = loadSystemPromptTemplate();

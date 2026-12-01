@@ -420,8 +420,16 @@ function paysOnline() {
   if (payMode() === 'optional') return document.querySelector('input[name="payWhen"]:checked')?.value === 'now';
   return false;
 }
+// No-show deposit (card saved, charged only if they miss it); skipped when paying in full online
+function depositCents() {
+  const b = state.info?.business || {};
+  return b.deposit_enabled && b.deposit_amount > 0 ? b.deposit_amount : 0;
+}
+function depositNote() {
+  return `A ${money(depositCents() / 100)} no-show fee holds your spot: you'll add a card next, and it's only charged if you miss your appointment.`;
+}
 function updateConfirmLabel() {
-  document.getElementById('confirmBtn').textContent = paysOnline() ? 'Continue to payment' : 'Confirm Booking';
+  document.getElementById('confirmBtn').textContent = paysOnline() ? 'Continue to payment' : (depositCents() ? 'Continue to add card' : 'Confirm Booking');
 }
 function money(n) { return `$${Number(n).toFixed(2).replace(/\.00$/, '')}`; }
 function renderPayChoice(total) {
@@ -434,13 +442,14 @@ function renderPayChoice(total) {
   const taxText = taxes.length ? ` (${money(total)} + ${taxes.map(t => t.label).join(' + ')} ${money(taxCents / 100)})` : '';
   const amt = total ? money((subCents + taxCents) / 100) : '';
   if (mode === 'off' || !allPriced()) {
-    box.innerHTML = mode !== 'off' ? '<p class="pay-note">You\'ll pay at the shop.</p>' : '';
+    const notes = [mode !== 'off' ? 'You\'ll pay at the shop.' : '', depositCents() ? depositNote() : ''].filter(Boolean).join(' ');
+    box.innerHTML = notes ? `<p class="pay-note">${esc(notes)}</p>` : '';
   } else if (mode === 'required') {
     box.innerHTML = `<p class="pay-note">${esc(cfg.businessName || 'This shop')} asks you to pay ${esc(amt)}${esc(taxText)} online to confirm. Your time is held for 30 minutes while you pay.</p>`;
   } else {
     box.innerHTML = `<div class="pay-choice" role="radiogroup" aria-label="How would you like to pay?">
       <label class="pay-opt"><input type="radio" name="payWhen" value="now" onchange="updateConfirmLabel()"><div><strong>Pay now${amt ? ' · ' + esc(amt) : ''}</strong><span>${taxText ? esc('Includes tax' + taxText) + '. ' : ''}Secure card payment by Stripe</span></div></label>
-      <label class="pay-opt"><input type="radio" name="payWhen" value="later" checked onchange="updateConfirmLabel()"><div><strong>Pay at the shop</strong><span>Pay in person at your appointment</span></div></label>
+      <label class="pay-opt"><input type="radio" name="payWhen" value="later" checked onchange="updateConfirmLabel()"><div><strong>Pay at the shop</strong><span>Pay in person at your appointment${depositCents() ? '. ' + esc(depositNote()) : ''}</span></div></label>
     </div>`;
   }
   updateConfirmLabel();

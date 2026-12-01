@@ -10,6 +10,7 @@ function fakeDb(tables) {
       select: () => api,
       update: (p) => { patch = p; return api; },
       eq: (k, v) => { filters.push([k, v]); return patch ? (finish(), api) : api; },
+      neq: () => api,
       maybeSingle: () => Promise.resolve({ data: rows()[0] || null }),
       single: () => Promise.resolve({ data: rows()[0] || null }),
       then: (r) => r({ data: rows(), error: null }),
@@ -82,12 +83,61 @@ describe('handleConnectEvent', () => {
   });
 
   test('optional payment already confirmed: no second confirmation text', async () => {
-    const { payments } = load({ businesses: [SHOP], bookings: [{ ...BOOKING, payment_required: false }] });
+    const { payments } = load({ businesses: [SHOP], bookings: [{ ...BOOKING, payment_required: false, sms_sent: true }] });
     const onPaid = jest.fn();
     await payments.handleConnectEvent(ev('checkout.session.completed', {
       payment_status: 'paid', payment_intent: 'pi_1', amount_total: 3500, metadata: { kind: 'booking_payment', booking_id: 'bk1' },
     }), { onPaid });
     expect(onPaid).not.toHaveBeenCalled();
+  });
+
+  test('optional "Pay now": confirmation text only once paid', async () => {
+    const { payments } = load({ businesses: [SHOP], bookings: [{ ...BOOKING, payment_required: false, sms_sent: false }] });
+    const onPaid = jest.fn();
+    await payments.handleConnectEvent(ev('checkout.session.completed', {
+      payment_status: 'paid', payment_intent: 'pi_1', amount_total: 3500, metadata: { kind: 'booking_payment', booking_id: 'bk1' },
+    }), { onPaid });
+    expect(onPaid).toHaveBeenCalledTimes(1);
+  });
+
+  test('optional "Pay now" abandoned: confirmed to pay at the shop, texts sent then', async () => {
+    const { payments } = load({ businesses: [SHOP], bookings: [{ ...BOOKING, payment_required: false }] });
+    const onPayLater = jest.fn();
+    await payments.handleConnectEvent(ev('checkout.session.expired', { id: 'cs_1', metadata: { kind: 'booking_payment', booking_id: 'bk1' } }), { onPayLater });
+    expect(onPayLater).toHaveBeenCalledWith(SHOP, expect.objectContaining({ payment_status: 'pay_in_person' }));
+  });
+
+  test('online booking waiting for its deposit card: confirmed once the card is saved', async () => {
+    const { payments } = load({ businesses: [SHOP], bookings: [{ ...BOOKING, payment_status: 'pay_in_person', deposit_status: 'pending' }] });
+    const onPaid = jest.fn();
+    const r = await payments.handleConnectEvent(ev('checkout.session.completed', {
+      setup_intent: 'seti_1', customer: 'cus_1', metadata: { kind: 'deposit', booking_id: 'bk1', hold: '1' },
+    }), { onPaid });
+    expect(r).toBe('deposit secured');
+    expect(onPaid).toHaveBeenCalledTimes(1);
+  });
+
+  test('deposit link sent by text (phone booking): saving the card sends no second confirmation', async () => {
+    const { payments } = load({ businesses: [SHOP], bookings: [{ ...BOOKING, deposit_status: 'pending' }] });
+    const onPaid = jest.fn();
+    await payments.handleConnectEvent(ev('checkout.session.completed', {
+      setup_intent: 'seti_1', customer: 'cus_1', metadata: { kind: 'deposit', booking_id: 'bk1' },
+    }), { onPaid });
+    expect(onPaid).not.toHaveBeenCalled();
+  });
+
+  test('online booking whose deposit card page expired: cancelled, time freed', async () => {
+    const { payments, db } = load({ businesses: [SHOP], bookings: [{ ...BOOKING, deposit_status: 'pending' }] });
+    const r = await payments.handleConnectEvent(ev('checkout.session.expired', { id: 'cs_1', metadata: { kind: 'deposit', booking_id: 'bk1', hold: '1' } }));
+    expect(r).toBe('booking without deposit cancelled');
+    expect(patches(db)[0]).toMatchObject({ status: 'cancelled', deposit_status: 'none' });
+  });
+
+  test('deposit page from a texted link expiring never cancels the booking', async () => {
+    const { payments, db } = load({ businesses: [SHOP], bookings: [{ ...BOOKING, deposit_status: 'pending' }] });
+    const r = await payments.handleConnectEvent(ev('checkout.session.expired', { id: 'cs_1', metadata: { kind: 'deposit', booking_id: 'bk1' } }));
+    expect(r).toBe('ignored');
+    expect(patches(db)).toHaveLength(0);
   });
 
   test('required payment never made: booking cancelled, time freed', async () => {
