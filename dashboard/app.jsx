@@ -550,6 +550,7 @@ function StatCard({ icon, label, value, sub }) {
 // ── Bookings table (shared by Home, Bookings, Client profile) ────────────────
 // ── Shop clock: "has this appointment started?" in the shop's time zone ──────
 let SHOP_TZ = null;
+let SHOP_DEPOSIT_CENTS = 0; // no-show deposit amount, for the Charge deposit dialog
 // A team member signed in (not the owner): Bookings, Walk-ins and Clients only. Set by App.
 let VIEWER = { role: 'owner', name: '' };
 let SHOP = null; // the signed-in shop (team list for Edit booking)
@@ -650,7 +651,7 @@ const isDone = b => ['completed', 'no-show', 'no_show'].includes(String(b.status
 const isNoShow = b => ['no-show', 'no_show'].includes(String(b.status || '').toLowerCase());
 const isWalkInRow = b => String(b.id || '').startsWith('walkin-') || String(b.status || '').toLowerCase() === 'walk-in';
 
-function BookingActions({ booking, onChange, onCancelClick, onAssignClick, onEditClick }) {
+function BookingActions({ booking, onChange, onCancelClick, onAssignClick, onEditClick, onMoneyClick }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   if (!booking.appointment_date || isWalkInRow(booking)) return null;
@@ -684,6 +685,16 @@ function BookingActions({ booking, onChange, onCancelClick, onAssignClick, onEdi
   if (assign && !isCancelled(booking)) items = [assign, items[0] === cancel ? 'divider' : null, ...items].filter(Boolean);
   // Change time, length, services (not on cancelled bookings)
   if (onEditClick && !isCancelled(booking)) items = [{ label: 'Edit time, length or services…', icon: 'edit', onSelect: () => onEditClick(booking) }, ...items];
+  // Money (owner only): refund an online payment, charge or waive the no-show deposit
+  if (onMoneyClick) {
+    const money = [];
+    if (booking.payment_status === 'paid') money.push({ label: 'Refund payment…', icon: 'refresh', onSelect: () => onMoneyClick('refund', booking) });
+    if (booking.deposit_status === 'secured') {
+      money.push({ label: 'Charge no-show deposit…', icon: 'alert', danger: true, onSelect: () => onMoneyClick('no-show', booking) });
+      money.push({ label: 'Waive deposit', icon: 'x', onSelect: () => onMoneyClick('waive', booking) });
+    }
+    if (money.length) items = [...items, 'divider', ...money];
+  }
 
   return <ActionMenu label={`Actions for ${who}, ${fmtDay(booking.appointment_date)} ${fmtTime(booking.appointment_time)}`} items={items} busy={busy} />;
 }
@@ -981,9 +992,7 @@ function EditBookingDialog({ booking, business = SHOP, onClose, onSaved }) {
 const bookingNote = b => { const n = String(b.special_requests || '').trim(); return n && !/^(none|no|n\/a|-)$/i.test(n) ? n : ''; };
 
 function BookingsTable({ bookings, showCustomer = true, compact = false, onClientClick, onDepositAction, onBookingChange, emptyTitle = 'No bookings yet', emptySub = 'Your AI receptionist is ready to take calls.' }) {
-  const [noShow, setNoShow] = useState(null);
-  const [toRefund, setToRefund] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [onMoneyClick, moneyDialogs] = useMoneyDialogs(onDepositAction);
   const [toCancel, setToCancel] = useState(null);
   const [toAssign, setToAssign] = useState(null);
   const [toEdit, setToEdit] = useState(null);
@@ -1041,12 +1050,12 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
                   <div className="row" style={{ justifyContent: 'flex-end' }}>
                     <PaymentBadge booking={b} />
                     {b.payment_status === 'paid' && onDepositAction && (
-                      <button className="btn btn--secondary btn--sm" onClick={() => setToRefund(b)}>Refund</button>
+                      <button className="btn btn--secondary btn--sm" onClick={() => onMoneyClick('refund', b)}>Refund</button>
                     )}
                     <DepositBadge status={b.deposit_status} />
                     {b.deposit_status === 'secured' && onDepositAction && (
                       <>
-                        <button className="btn btn--danger-outline btn--sm" onClick={() => setNoShow(b)}>Charge deposit</button>
+                        <button className="btn btn--danger-outline btn--sm" onClick={() => onMoneyClick('no-show', b)}>Charge deposit</button>
                         <button className="btn btn--secondary btn--sm" onClick={() => onDepositAction(b.id, 'waive')}>Waive</button>
                       </>
                     )}
@@ -1055,7 +1064,7 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
               )}
               {showActions && (
                 <td className="col-actions">
-                  <BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} onAssignClick={setToAssign} onEditClick={setToEdit} />
+                  <BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} onAssignClick={setToAssign} onEditClick={setToEdit} onMoneyClick={onMoneyClick} />
                 </td>
               )}
             </tr>
@@ -1081,7 +1090,7 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
               <BookedBy booking={b} />
               {showDeposits && <PaymentBadge booking={b} />}
               {showDeposits && <DepositBadge status={b.deposit_status} />}
-              {showActions && <span className="booking-card-actions"><BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} onAssignClick={setToAssign} onEditClick={setToEdit} /></span>}
+              {showActions && <span className="booking-card-actions"><BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} onAssignClick={setToAssign} onEditClick={setToEdit} onMoneyClick={onMoneyClick} /></span>}
             </div>
           </li>
         ))}
@@ -1089,18 +1098,32 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
       {toCancel && <CancelBookingDialog booking={toCancel} onClose={() => setToCancel(null)} onCancelled={onBookingChange} />}
       {toAssign && <AssignMemberDialog booking={toAssign} onClose={() => setToAssign(null)} onAssigned={onBookingChange} />}
       {toEdit && <EditBookingDialog booking={toEdit} onClose={() => setToEdit(null)} onSaved={onBookingChange} />}
+      {moneyDialogs}
+    </div>
+  );
+}
+
+// Refund / charge-deposit confirmations, shared by the list and the by-team view.
+// Returns [onMoneyClick, dialogs]; waive needs no confirmation.
+function useMoneyDialogs(onDepositAction) {
+  const [toRefund, setToRefund] = useState(null);
+  const [noShow, setNoShow] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const onMoneyClick = !onDepositAction ? undefined : (action, b) => {
+    if (action === 'refund') setToRefund(b);
+    else if (action === 'no-show') setNoShow(b);
+    else onDepositAction(b.id, 'waive');
+  };
+  const run = async (b, action, close) => { setBusy(true); await onDepositAction(b.id, action); setBusy(false); close(null); };
+  const dialogs = (
+    <>
       {toRefund && (
         <ConfirmDialog
           title="Refund this payment?"
           confirmLabel={`Refund ${toRefund.payment_amount ? fmtMoney(toRefund.payment_amount / 100, 2) : 'payment'}`}
           busy={busy}
           onCancel={() => setToRefund(null)}
-          onConfirm={async () => {
-            setBusy(true);
-            await onDepositAction(toRefund.id, 'refund');
-            setBusy(false);
-            setToRefund(null);
-          }}
+          onConfirm={() => run(toRefund, 'refund', setToRefund)}
         >
           {toRefund.customer_name || 'The customer'} gets the full amount back on their card in 5 to 10 business days. Stripe keeps its processing fee. The booking itself isn't cancelled.
         </ConfirmDialog>
@@ -1108,21 +1131,17 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
       {noShow && (
         <ConfirmDialog
           title="Charge the no-show deposit?"
-          confirmLabel={`Charge ${noShow.deposit_amount_cents ? fmtMoney(noShow.deposit_amount_cents / 100, 2) : 'deposit'}`}
+          confirmLabel={`Charge ${SHOP_DEPOSIT_CENTS ? fmtMoney(SHOP_DEPOSIT_CENTS / 100, 2) : 'deposit'}`}
           busy={busy}
           onCancel={() => setNoShow(null)}
-          onConfirm={async () => {
-            setBusy(true);
-            await onDepositAction(noShow.id, 'no-show');
-            setBusy(false);
-            setNoShow(null);
-          }}
+          onConfirm={() => run(noShow, 'no-show', setNoShow)}
         >
           {noShow.customer_name || 'This customer'} will be charged their deposit for missing the appointment on {fmtDate(noShow.appointment_date)}, and the booking is marked as a no-show. This can't be undone.
         </ConfirmDialog>
       )}
-    </div>
+    </>
   );
+  return [onMoneyClick, dialogs];
 }
 
 // How a booking was made: by Bimbly (phone call or online booking page),
@@ -1735,6 +1754,7 @@ function BookingsPage({ business, clients, go, initialDate }) {
 
       {!loading && view === 'team' && team.length > 1 ? (
         <BookingsByTeam bookings={shown} team={team} member={member} onBookingChange={onBookingChange}
+          onDepositAction={isStaff() ? undefined : onDepositAction}
           showDates={filter !== 'today' && filter !== 'date'}
           emptyTitle={q ? 'No matches' : emptyCopy[0]} />
       ) : (
@@ -1763,7 +1783,8 @@ function BookingsPage({ business, clients, go, initialDate }) {
 }
 
 // Bookings grouped by team member: one card each, in time order
-function BookingsByTeam({ bookings, team, member, onBookingChange, showDates, emptyTitle }) {
+function BookingsByTeam({ bookings, team, member, onBookingChange, onDepositAction, showDates, emptyTitle }) {
+  const [onMoneyClick, moneyDialogs] = useMoneyDialogs(onDepositAction);
   const [toCancel, setToCancel] = useState(null);
   const [toAssign, setToAssign] = useState(null);
   const [toEdit, setToEdit] = useState(null);
@@ -1800,9 +1821,12 @@ function BookingsByTeam({ bookings, team, member, onBookingChange, showDates, em
                         <StatusBadge status={b.status} />
                       </div>
                       <div className="team-row-service">{fmtServices(b.service_ids) || 'Appointment'}{parseInt(b.duration_minutes, 10) > 0 && <span className="muted"> · {fmtLength(b.duration_minutes)}</span>}</div>
+                      {((b.payment_status && b.payment_status !== 'none') || (b.deposit_status && b.deposit_status !== 'none')) && (
+                        <div className="team-row-money"><PaymentBadge booking={b} /><DepositBadge status={b.deposit_status} /></div>
+                      )}
                     </div>
                     <div className="team-row-actions">
-                      <BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} onAssignClick={setToAssign} onEditClick={setToEdit} />
+                      <BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} onAssignClick={setToAssign} onEditClick={setToEdit} onMoneyClick={onMoneyClick} />
                     </div>
                   </li>
                 ))}
@@ -1814,6 +1838,7 @@ function BookingsByTeam({ bookings, team, member, onBookingChange, showDates, em
       {toCancel && <CancelBookingDialog booking={toCancel} onClose={() => setToCancel(null)} onCancelled={onBookingChange} />}
       {toAssign && <AssignMemberDialog booking={toAssign} onClose={() => setToAssign(null)} onAssigned={onBookingChange} />}
       {toEdit && <EditBookingDialog booking={toEdit} onClose={() => setToEdit(null)} onSaved={onBookingChange} />}
+      {moneyDialogs}
     </div>
   );
 }
@@ -4316,6 +4341,7 @@ function App() {
 
   const { page, sub } = route;
   if (business.timezone) SHOP_TZ = business.timezone;
+  SHOP_DEPOSIT_CENTS = business.deposit_amount || 0;
   VIEWER = business.viewer || { role: 'owner', name: '' };
   SHOP = business;
   let known = TITLES[page] ? page : 'home';

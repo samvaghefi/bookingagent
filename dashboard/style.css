@@ -356,6 +356,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .team-row-name { font-weight: 700; color: var(--graphite); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .team-row-top .badge { flex: none; }
 .team-row-service { font-size: 14px; color: var(--graphite-2); line-height: 1.35; }
+.team-row-money { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 li.team-row.is-cancelled > :not(.team-row-actions) { opacity: 0.55; }
 li.team-row.is-cancelled .team-row-name { text-decoration: line-through; }
 .status-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
