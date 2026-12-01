@@ -38,10 +38,24 @@
     .svc-sub-list { display: flex; flex-direction: column; gap: 8px; }
     @media (prefers-reduced-motion: reduce) { .svc-cat > summary::before { transition: none; } }
     /* Date + slots */
-    input[type="date"] { width: 100%; padding: 10px 12px; border: 1.5px solid #e5e7eb; border-radius: 10px; font-size: 15px; color: #111827; background: #fff; margin-bottom: 4px; }
-    input[type="date"]:focus { outline: none; border-color: #534AB7; }
+    input, select, textarea, button { font-family: inherit; }
+    .cal { border: 1.5px solid #e5e7eb; border-radius: 12px; padding: 10px 10px 8px; }
+    .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    .cal-title { font-size: 15px; font-weight: 700; }
+    .cal-nav { width: 40px; height: 40px; border: none; background: none; border-radius: 10px; font-size: 22px; line-height: 1; color: #374151; cursor: pointer; }
+    .cal-nav:hover:not(:disabled) { background: #f3f4f6; }
+    .cal-nav:disabled { color: #d1d5db; cursor: default; }
+    .cal-dow, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+    .cal-dow span { font-size: 12px; font-weight: 600; color: #9ca3af; padding: 4px 0; }
+    .cal-day { aspect-ratio: 1; max-height: 44px; width: 100%; border: none; border-radius: 10px; background: none; font-size: 15px; font-weight: 600; color: #111827; cursor: pointer; }
+    .cal-day:hover:not(:disabled):not(.selected) { background: #f5f4ff; color: #534AB7; }
+    .cal-day:disabled { color: #d1d5db; font-weight: 400; cursor: default; }
+    .cal-day.today:not(.selected) { box-shadow: inset 0 0 0 1.5px #c7c2f3; }
+    .cal-day.selected { background: #534AB7; color: #fff; }
+    .cal-day:focus-visible, .cal-nav:focus-visible, .slot-btn:focus-visible { outline: 3px solid #c7c2f3; outline-offset: 1px; }
+    .date-label { font-size: 15px; font-weight: 700; margin: 16px 0 0; }
     .slot-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
-    .slot-btn { padding: 9px 4px; border: 1.5px solid #e5e7eb; border-radius: 8px; font-size: 13px; font-weight: 600; color: #374151; background: #fff; cursor: pointer; text-align: center; transition: border-color 0.1s; }
+    .slot-btn { padding: 12px 4px; border: 1.5px solid #e5e7eb; border-radius: 8px; font-size: 13px; font-weight: 600; color: #374151; background: #fff; cursor: pointer; text-align: center; transition: border-color 0.1s; }
     .slot-btn:hover:not(.unavailable) { border-color: #534AB7; color: #534AB7; }
     .slot-btn.selected { border-color: #534AB7; background: #534AB7; color: #fff; }
     .slot-btn.unavailable { color: #d1d5db; cursor: default; border-color: #f3f4f6; background: #f9fafb; }
@@ -50,9 +64,12 @@
     /* Form fields */
     .field { margin-bottom: 14px; }
     .field label { display: block; font-size: 13px; font-weight: 600; color: #374151; margin-bottom: 4px; }
-    .field input, .field select, .field textarea { width: 100%; padding: 10px 12px; border: 1.5px solid #e5e7eb; border-radius: 10px; font-size: 15px; color: #111827; background: #fff; }
+    .field input, .field select, .field textarea { width: 100%; padding: 11px 12px; border: 1.5px solid #e5e7eb; border-radius: 10px; font-size: 16px; color: #111827; background: #fff; }
     .field input:focus, .field select:focus, .field textarea:focus { outline: none; border-color: #534AB7; }
     .field textarea { resize: vertical; }
+    .field select { -webkit-appearance: none; appearance: none; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%236b7280' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 14px center; padding-right: 36px; }
+    .field input.invalid { border-color: #ef4444; }
+    .field-err { font-size: 13px; color: #b91c1c; margin-top: 4px; }
     /* Buttons */
     .btn-primary { width: 100%; padding: 13px; background: #534AB7; color: #fff; border: none; border-radius: 10px; font-size: 16px; font-weight: 700; cursor: pointer; margin-top: 18px; transition: background 0.15s; }
     .btn-primary:hover:not(:disabled) { background: #4338ca; }
@@ -80,7 +97,7 @@
     .legal-links { font-size: 12px; color: #9ca3af; text-align: center; margin-top: 16px; }
     .legal-links a, .agree a { color: #6b7280; }
     .legal-links a { margin: 0 6px; }
-    @media (max-width: 400px) { .slot-grid { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 400px) { .slot-grid { grid-template-columns: repeat(3, 1fr); } .card { padding: 24px 18px; } }
   </style>
 </head>
 <body>
@@ -111,8 +128,17 @@
   <!-- Step 2: Date + Time -->
   <div class="step" id="step2">
     <h2>Pick a date &amp; time</h2>
-    <input type="date" id="dateInput" min="">
-    <div id="slotContainer"><p class="msg">Select a date to see available times.</p></div>
+    <div class="cal" id="cal">
+      <div class="cal-head">
+        <button type="button" class="cal-nav" id="calPrev" aria-label="Previous month">‹</button>
+        <span class="cal-title" id="calTitle" aria-live="polite"></span>
+        <button type="button" class="cal-nav" id="calNext" aria-label="Next month">›</button>
+      </div>
+      <div class="cal-dow" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
+      <div class="cal-grid" id="calGrid"></div>
+    </div>
+    <p class="date-label" id="dateLabel" hidden></p>
+    <div id="slotContainer"><p class="msg">Pick a date to see available times.</p></div>
     <button class="btn-primary" id="s2Next" disabled onclick="goTo(3)">Next →</button>
     <button class="btn-back" onclick="goTo(1)">← Back</button>
   </div>
@@ -121,14 +147,14 @@
   <div class="step" id="step3">
     <h2>Your details</h2>
     <div id="slotWarning" class="warn-banner" style="display:none"></div>
-    <div class="field"><label>Name *</label><input type="text" id="custName" placeholder="Your name" autocomplete="name"></div>
-    <div class="field"><label>Phone *</label><input type="tel" id="custPhone" placeholder="+1 (416) 555-0000" autocomplete="tel"></div>
-    <div class="field"><label>Email (optional)</label><input type="email" id="custEmail" placeholder="you@example.com" autocomplete="email"></div>
+    <div class="field"><label for="custName">Name *</label><input type="text" id="custName" placeholder="Your name" autocomplete="name"><p class="field-err" id="custNameErr" hidden>Please enter your name.</p></div>
+    <div class="field"><label for="custPhone">Phone *</label><input type="tel" id="custPhone" placeholder="(416) 555-0000" autocomplete="tel" inputmode="tel"><p class="field-err" id="custPhoneErr" hidden>Please enter your phone number.</p></div>
+    <div class="field"><label for="custEmail">Email (optional)</label><input type="email" id="custEmail" placeholder="you@example.com" autocomplete="email" inputmode="email"></div>
     <div class="field" id="barberFieldWrap">
-      <label id="barberLabel">Preferred team member (optional)</label>
+      <label id="barberLabel" for="barberSelect">Preferred team member (optional)</label>
       <select id="barberSelect"><option value="">No preference</option></select>
     </div>
-    <div class="field"><label>Special requests (optional)</label><textarea id="custRequests" rows="3" placeholder="e.g. Leave the beard, short on sides"></textarea></div>
+    <div class="field"><label for="custRequests">Special requests (optional)</label><textarea id="custRequests" rows="3" placeholder="e.g. Leave the beard, short on sides"></textarea></div>
     <button class="btn-primary" onclick="prepareConfirm()">Review booking →</button>
     <button class="btn-back" onclick="goTo(2)">← Back</button>
   </div>
@@ -165,7 +191,6 @@ const state = {
 };
 
 document.getElementById('bizName').textContent = cfg.businessName || '';
-document.getElementById('dateInput').min = new Date().toISOString().split('T')[0];
 
 fetch(`/api/book/${businessId}/info`)
   .then(r => r.json())
@@ -185,6 +210,7 @@ fetch(`/api/book/${businessId}/info`)
 // ── Step management ────────────────────────────────────────────────────────────
 function goTo(n) {
   if (n === 3) populateBarbers();
+  if (n === 2) openCalendar();
   [1, 2, 3, 4, 5].forEach(i => {
     document.getElementById('step' + i).classList.toggle('active', i === n);
     const dot = document.getElementById('d' + i);
@@ -286,12 +312,86 @@ function selectServiceById(id) {
 }
 
 // ── Step 2: Date + Slots ──────────────────────────────────────────────────────
-document.getElementById('dateInput').addEventListener('change', function () {
-  state.date = this.value;
+// Month calendar in the shop's time zone: past days and days the shop is closed
+// can't be picked; the first open day is picked for the customer.
+const DAY_KEYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const MAX_MONTHS_AHEAD = 6;
+const pad2 = n => String(n).padStart(2, '0');
+const isoOf = (y, m, d) => `${y}-${pad2(m + 1)}-${pad2(d)}`;
+function shopToday() {
+  const tz = state.info?.business?.timezone || 'America/Toronto';
+  try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
+  catch { const d = new Date(); return isoOf(d.getFullYear(), d.getMonth(), d.getDate()); }
+}
+const isoDate = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d, 12)); };
+function isClosed(iso) {
+  const day = (state.info?.business?.business_hours || {})[DAY_KEYS[isoDate(iso).getUTCDay()]];
+  return !!(day && day.closed);
+}
+function lastBookable() {
+  const t = isoDate(shopToday());
+  return isoOf(t.getUTCFullYear(), t.getUTCMonth() + MAX_MONTHS_AHEAD, t.getUTCDate() > 28 ? 28 : t.getUTCDate());
+}
+function friendlyDate(iso) {
+  return isoDate(iso).toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
+}
+function openCalendar() {
+  const today = shopToday();
+  if (state.date && state.date < today) state.date = null;
+  if (!state.date) {
+    let iso = today;
+    for (let i = 0; i < 14 && isClosed(iso); i++) { const d = isoDate(iso); d.setUTCDate(d.getUTCDate() + 1); iso = d.toISOString().slice(0, 10); }
+    if (!isClosed(iso)) return pickDate(iso);
+  }
+  const base = isoDate(state.date || today);
+  state.calMonth = { y: base.getUTCFullYear(), m: base.getUTCMonth() };
+  renderCalendar();
+}
+function renderCalendar() {
+  const today = shopToday(), last = lastBookable();
+  const { y, m } = state.calMonth;
+  const first = new Date(Date.UTC(y, m, 1, 12)).getUTCDay();
+  const days = new Date(Date.UTC(y, m + 1, 0, 12)).getUTCDate();
+  document.getElementById('calTitle').textContent = new Date(Date.UTC(y, m, 1, 12)).toLocaleDateString('en-CA', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  let html = '<span></span>'.repeat(first);
+  for (let d = 1; d <= days; d++) {
+    const iso = isoOf(y, m, d);
+    const off = iso < today || iso > last || isClosed(iso);
+    const cls = ['cal-day', iso === state.date ? 'selected' : '', iso === today ? 'today' : ''].filter(Boolean).join(' ');
+    const label = friendlyDate(iso) + (isClosed(iso) ? ', closed' : '');
+    html += `<button type="button" class="${cls}" data-iso="${iso}" ${off ? 'disabled' : ''} aria-label="${esc(label)}" aria-pressed="${iso === state.date}">${d}</button>`;
+  }
+  document.getElementById('calGrid').innerHTML = html;
+  document.getElementById('calPrev').disabled = isoOf(y, m, 1) <= today.slice(0, 8) + '01';
+  document.getElementById('calNext').disabled = (m === 11 ? isoOf(y + 1, 0, 1) : isoOf(y, m + 1, 1)) > last;
+}
+function pickDate(iso) {
+  state.date = iso;
   state.time = null;
+  const d = isoDate(iso);
+  state.calMonth = { y: d.getUTCFullYear(), m: d.getUTCMonth() };
+  renderCalendar();
+  const label = document.getElementById('dateLabel');
+  label.textContent = friendlyDate(iso);
+  label.hidden = false;
   document.getElementById('s2Next').disabled = true;
-  if (state.date) loadSlots();
+  loadSlots();
+}
+document.getElementById('calGrid').addEventListener('click', e => {
+  const b = e.target.closest('.cal-day');
+  if (!b || b.disabled) return;
+  pickDate(b.dataset.iso);
+  // Times are below the calendar on phones: bring them into view
+  document.getElementById('dateLabel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
+function shiftMonth(n) {
+  let { y, m } = state.calMonth;
+  m += n; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; }
+  state.calMonth = { y, m };
+  renderCalendar();
+}
+document.getElementById('calPrev').addEventListener('click', () => shiftMonth(-1));
+document.getElementById('calNext').addEventListener('click', () => shiftMonth(1));
 
 function loadSlots() {
   document.getElementById('slotContainer').innerHTML = '<p class="msg">Checking availability…</p>';
@@ -308,8 +408,8 @@ function loadSlots() {
 
 function renderSlots(data) {
   const c = document.getElementById('slotContainer');
-  if (data.closed) { c.innerHTML = '<p class="msg err">Closed on this day.</p>'; return; }
-  if (!data.slots?.length) { c.innerHTML = '<p class="msg">No available times on this day.</p>'; return; }
+  if (data.closed) { c.innerHTML = '<p class="msg">Closed on this day. Please pick another date.</p>'; return; }
+  if (!data.slots?.some(s => s.available)) { c.innerHTML = '<p class="msg">No times left on this day. Please pick another date.</p>'; return; }
   c.innerHTML = '<div class="slot-grid">' + data.slots.map(s =>
     `<button class="slot-btn${s.available ? '' : ' unavailable'}"
       ${s.available ? `onclick="selectSlot('${s.time}',this)"` : 'disabled'}>
@@ -384,10 +484,20 @@ document.addEventListener('change', function (e) {
     .catch(() => {});
 });
 
+// "4165550199" / "+14165550199" → "(416) 555-0199"; anything else as typed
+function prettyPhone(p) {
+  const d = String(p || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : p;
+}
+
 function prepareConfirm() {
   const name  = document.getElementById('custName').value.trim();
   const phone = document.getElementById('custPhone').value.trim();
-  if (!name || !phone) { alert('Name and phone are required.'); return; }
+  const nameEl = document.getElementById('custName'), phoneEl = document.getElementById('custPhone');
+  nameEl.classList.toggle('invalid', !name); document.getElementById('custNameErr').hidden = !!name;
+  phoneEl.classList.toggle('invalid', !phone); document.getElementById('custPhoneErr').hidden = !!phone;
+  if (!name) { nameEl.focus(); return; }
+  if (!phone) { phoneEl.focus(); return; }
   state.customerName    = name;
   state.customerPhone   = phone;
   state.customerEmail   = document.getElementById('custEmail').value.trim();
@@ -399,11 +509,11 @@ function prepareConfirm() {
   document.getElementById('confirmSummary').innerHTML = [
     ['Service',     svcLabel + (totalPrice ? ` — $${totalPrice}` : '')],
     ['Duration',    fmtDur(totalDuration)],
-    ['Date',        state.date],
+    ['Date',        friendlyDate(state.date)],
     ['Time',        fmt(state.time)],
     state.barberName      ? ['Team member', state.barberName]      : null,
     ['Name',        state.customerName],
-    ['Phone',       state.customerPhone],
+    ['Phone',       prettyPhone(state.customerPhone)],
     state.specialRequests ? ['Requests',    state.specialRequests] : null,
   ].filter(Boolean).map(([k, v]) => `<div><strong>${esc(k)}:</strong> ${esc(v)}</div>`).join('');
   renderPayChoice(totalPrice);
@@ -490,7 +600,7 @@ async function submitBooking() {
       return;
     }
     document.getElementById('successMsg').textContent =
-      `Your ${state.services.map(s => s.name).join(' + ')} is booked for ${state.date} at ${fmt(state.time)}. You'll receive a confirmation text shortly.`;
+      `Your ${state.services.map(s => s.name).join(' + ')} is booked for ${friendlyDate(state.date)} at ${fmt(state.time)}. You'll receive a confirmation text shortly.`;
     goTo(5);
   } catch (e) {
     err.textContent = e.message;
