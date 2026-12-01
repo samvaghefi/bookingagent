@@ -38,6 +38,14 @@ router.get('/book/:slug', async (req, res) => {
   }
 });
 
+// ── GET /legal/:page ──────────────────────────────────────────────────────────
+// Customer-facing terms, privacy notice and cookie notice linked from the booking page.
+const LEGAL_PAGES = new Set(['terms', 'privacy', 'cookies']);
+router.get('/legal/:page', (req, res) => {
+  if (!LEGAL_PAGES.has(req.params.page)) return res.status(404).send('Page not found.');
+  res.sendFile(path.join(__dirname, '..', 'public', 'legal', `${req.params.page}.html`));
+});
+
 // ── GET /api/book/:businessId/info ────────────────────────────────────────────
 // Public: returns business info + services needed to render the booking wizard.
 router.get('/api/book/:businessId/info', async (req, res) => {

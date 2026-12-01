@@ -157,6 +157,7 @@ SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_
 ## Customer address (BOOKING_URL)
 - server/appUrl.js: customerUrl(path), bookingPageUrl(slug), bookingPagePrefix(), RESERVED. Use these for every customer-facing link (booking page, deposit links + Stripe success/cancel, walk-in QR /q/<id>); never hardcode the Render address
 - BOOKING_URL unset → Render address (/book/<slug>). BOOKING_URL=https://book.bimblyai.com → booking page at book.bimblyai.com/<slug> ("/" → bimblyai.com); GET /book/<slug>, /deposit/*, /q/* on the Render host or the dashboard domain 301 there. API calls and form POSTs are never redirected
+- Booking page legal: GET /legal/terms|privacy|cookies (public/legal/*.html, customer-facing; 'legal' is RESERVED). Booking page footer links all three; the Confirm step says booking = agreeing to Terms + Privacy + appointment texts
 - Slugs in RESERVED (api, book, deposit, q, …) can't be saved (PUT /api/business/slug → 400) and fall back to /book/<slug>
 - GET /api/business returns booking_link_prefix; Settings → Booking page shows the link from it
 - Setup: Render custom domain book.bimblyai.com + GoDaddy CNAME book → bookingagent-gmo2.onrender.com, then set BOOKING_URL in Render

@@ -19,7 +19,7 @@ const WEBSITE_URL = 'https://bimblyai.com';
 // (a shop with one of these as its slug still works at /book/<slug>)
 const RESERVED = new Set([
   'api', 'auth', 'billing', 'book', 'dashboard', 'deposit', 'login', 'logout',
-  'q', 'signup', 'webhook', 'admin', 'favicon.ico', 'robots.txt',
+  'q', 'signup', 'webhook', 'admin', 'favicon.ico', 'robots.txt', 'legal',
 ]);
 
 function trim(url) {

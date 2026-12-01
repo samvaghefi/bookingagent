@@ -67,6 +67,11 @@
     /* Step panels */
     .step { display: none; }
     .step.active { display: block; }
+    /* Legal */
+    .agree { font-size: 12px; color: #6b7280; text-align: center; margin-top: 12px; line-height: 1.5; }
+    .legal-links { font-size: 12px; color: #9ca3af; text-align: center; margin-top: 16px; }
+    .legal-links a, .agree a { color: #6b7280; }
+    .legal-links a { margin: 0 6px; }
     @media (max-width: 400px) { .slot-grid { grid-template-columns: repeat(3, 1fr); } }
   </style>
 </head>
@@ -126,6 +131,7 @@
     <div class="summary" id="confirmSummary"></div>
     <div id="errMsg" class="err-banner" style="display:none"></div>
     <button class="btn-primary" id="confirmBtn" onclick="submitBooking()">Confirm Booking</button>
+    <p class="agree">By confirming, you agree to the <a href="/legal/terms" target="_blank" rel="noopener">Booking Terms</a> and the <a href="/legal/privacy" target="_blank" rel="noopener">Privacy Notice</a>, and to receive texts about this appointment.</p>
     <button class="btn-back" onclick="goTo(3)">← Back</button>
   </div>
 
@@ -138,6 +144,7 @@
     </div>
   </div>
 </div>
+<p class="legal-links">Powered by Bimbly · <a href="/legal/terms" target="_blank" rel="noopener">Terms</a><a href="/legal/privacy" target="_blank" rel="noopener">Privacy</a><a href="/legal/cookies" target="_blank" rel="noopener">Cookies</a></p>
 
 <script>
 const cfg        = window.__BOOKING_CONFIG__ || {};

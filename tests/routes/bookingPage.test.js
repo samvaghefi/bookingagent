@@ -383,3 +383,25 @@ describe('POST /api/book/:businessId', () => {
       .then(res => { expect(res.status).toBe(400); });
   });
 });
+
+describe('GET /legal/:page (booking page terms, privacy, cookies)', () => {
+  const supabase = { from: () => chain({ data: null, error: null }) };
+
+  test.each([
+    ['terms', 'Online Booking Terms'],
+    ['privacy', 'Booking Privacy Notice'],
+    ['cookies', 'Booking Page Cookies'],
+  ])('serves %s', (page, title) => request(buildApp(supabase)).get(`/legal/${page}`).then(res => {
+    expect(res.status).toBe(200);
+    expect(res.text).toContain(`<title>${title}</title>`);
+  }));
+
+  test('404 for anything else', () => request(buildApp(supabase)).get('/legal/..%2Findex').then(res => {
+    expect(res.status).toBe(404);
+  }));
+
+  test('booking page links to all three', () => {
+    const html = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'public', 'book', 'index.html'), 'utf8');
+    ['/legal/terms', '/legal/privacy', '/legal/cookies'].forEach(href => expect(html).toContain(`href="${href}"`));
+  });
+});

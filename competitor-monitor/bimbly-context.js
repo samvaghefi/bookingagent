@@ -40,6 +40,7 @@ const SHIPPED = [
   { feature: 'Client list (CRM) built automatically from calls, online and walk-in bookings, with visit history', file: 'server/clientService.js', pattern: /ensureClient/ },
   { feature: 'Dashboard: add, edit (time, length, services), reassign, cancel bookings; client lookup and live clash warnings with "book anyway"', file: 'server/dashboardRoutes.js', pattern: /\/api\/bookings\/check/ },
   { feature: 'Team member dashboard sign-ins with limited access (Starter and Pro)', file: 'server/staffAccess.js', pattern: /STAFF_PLANS/ },
+  { feature: 'Online booking page includes customer-facing Booking Terms, Privacy Notice and Cookie notice (no tracking cookies)', file: 'server/bookingPageRoutes.js', pattern: /LEGAL_PAGES/ },
   { feature: 'Email invites for team members: the owner enters their email, they set their own password from the invite; team members can reset a forgotten password themselves', file: 'server/staffInvite.js', pattern: /function buildInviteEmail/ },
   { feature: 'Bookings and numbers at a glance: busiest days, popular services, revenue estimate', file: 'server/dashboardRoutes.js', pattern: /\/api\/analytics/ },
   { feature: 'Download bookings and client list (Starter and Pro)', file: 'server/exportRoutes.js', pattern: /\/api\/export\/bookings/ },
