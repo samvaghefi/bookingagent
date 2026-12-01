@@ -50,4 +50,4 @@ function staffToken(staff) {
   );
 }
 
-module.exports = { STAFF_PLANS, planAllowsStaff, isStaffAllowed, passwordVersion, staffToken };
+module.exports = { STAFF_PLANS, STAFF_ROUTES, planAllowsStaff, isStaffAllowed, passwordVersion, staffToken };

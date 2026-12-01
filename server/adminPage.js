@@ -5,6 +5,7 @@
 
 const { authHead } = require('./authPageStyles');
 const { escapeHtml } = require('./security');
+const { featuresTab, FEATURES_CSS, FEATURES_SCRIPT } = require('./adminFeatures');
 
 const CSS = `
   body { background: var(--paper); }
@@ -189,7 +190,7 @@ const CSS = `
 `;
 
 function adminPage({ email }) {
-  return `<!DOCTYPE html><html lang="en"><head>${authHead('Admin | Bimbly')}<style>${CSS}</style></head><body>
+  return `<!DOCTYPE html><html lang="en"><head>${authHead('Admin | Bimbly')}<style>${CSS}${FEATURES_CSS}</style></head><body>
 <div class="wrap">
   <div class="top"><a class="auth-logo" href="/admin" aria-label="Admin console home"><img src="/dashboard/brand/bimblyai-logo-primary.svg" alt="Bimbly admin" width="166" height="40"></a><div class="who"><span>${escapeHtml(email)}</span><a href="/admin/logout">Sign out</a></div></div>
   <div class="bar">
@@ -200,6 +201,7 @@ function adminPage({ email }) {
       <button role="tab" aria-selected="false" data-tab="fixed">Fixed costs</button>
       <button role="tab" aria-selected="false" data-tab="calc">Pricing calculator</button>
       <button role="tab" aria-selected="false" data-tab="research">Market research</button>
+      <button role="tab" aria-selected="false" data-tab="features">Features</button>
     </div>
     <label class="period" id="periodWrap">Period <select id="period">
       <option value="this_month">This month</option><option value="last_month">Last month</option>
@@ -293,6 +295,7 @@ function adminPage({ email }) {
     </div>
     <p class="hint" id="rfoot"></p>
   </section>
+${featuresTab()}
 </div>
 <script>
 (function () {
@@ -308,9 +311,9 @@ function adminPage({ email }) {
   document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
   function showTab(t) {
     document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
-    ['overview', 'shops', 'calls', 'fixed', 'calc', 'research'].forEach(x => { $('#tab-' + x).hidden = x !== t; });
-    $('#periodWrap').hidden = t === 'research';
-    $('#mainStatus').hidden = t === 'research';
+    ['overview', 'shops', 'calls', 'fixed', 'calc', 'research', 'features'].forEach(x => { $('#tab-' + x).hidden = x !== t; });
+    $('#periodWrap').hidden = t === 'research' || t === 'features';
+    $('#mainStatus').hidden = t === 'research' || t === 'features';
     store.set('admin.tab', t);
     if (t === 'research' && !reports) loadReports();
     if (t === 'calls' && !callData) loadCalls();
@@ -836,6 +839,7 @@ function adminPage({ email }) {
   showTab(store.get('admin.tab') || 'overview');
   load();
 })();
+${FEATURES_SCRIPT}
 </script></body></html>`;
 }
 

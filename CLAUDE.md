@@ -191,6 +191,7 @@ SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_
 - Calls tab (server/adminCalls.js): every call_log call in the period with outcome from classifyCall(): booked (a booking has its vapi_call_id) > error (ended_reason) > silence > hung up (<20s) > no booking. Detail: transcript, recording, booking. Recordings are in Vapi's PRIVATE storage (r2…/hipaa-recordings/…; the saved recording_url can't be opened): GET /admin/calls/:id/recording asks Vapi GET /call/:id/mono-recording (API key) for a fresh signed link → 302 (player) or streamed WAV (?download=1); only for calls in call_log; gone after Vapi's 14 days. call_log has transcript, summary, recording_url (callLog.toRow) and generated caller_opening (first "User:" line). Vapi summaries are OFF on our assistants (analysis {}), so the list shows caller_opening. Transcripts go back to 2026-11-27 (syncFromVapi({ backfill: true }) re-reads Vapi's 13 days). Migration: scripts/migrations/add-shop-health-call-quality.sql (applied)
 - Pricing comparison (competitor-monitor/pricingReport.js, report_type 'pricing', scripts/migrations/add-report-type-pricing.sql applied): Market research → "Generate pricing comparison" (POST /admin/api/pricing-report; one at a time per server, last failure shown in the console). Uses @anthropic-ai/sdk with claude-opus-5-5 (server-side fallbacks "default"). Per competitor: research call with web_search/web_fetch → notes, then a structured-output call → JSON (asking for JSON in the research call came back mostly empty). Then one analysis call (effort high) with Bimbly's plans (dashboard/plans.js) and real unit costs (call_log). Profit/break-even tables are computed in code (monthlyProfit, breakEvenCallsPerDay; same basis as the pricing calculator), never by the model. Not emailed; ~10 min
 - Fixed costs tab (server/adminFixedCosts.js, table admin_fixed_costs via scripts/migrations/add-admin-fixed-costs.sql, applied; RLS on, no policies): name, amount per month, CAD|USD, started_on, optional ended_on, note. adminStats.fixedCostsFor() spreads each over the days of the period it was paid (÷30.44 per month). totals.costs and totals.profit INCLUDE fixed costs; totals.shopCosts / profitBeforeFixed / fixedCosts / fixedMonthly are the parts. The pricing calculator's fixed field always starts from fixedMonthly (not kept in localStorage)
+- Features tab (server/featureMatrix.js data, server/adminFeatures.js render; no DB): every feature by plan (Solo/Starter/Pro) and by who can use it (owner vs team member: yes/no/part/auto/na), Recent changes (CHANGES, newest first) and Not built yet (from bimbly-context NOT_YET_BUILT). tests/unit/featureMatrix.test.js fails if a dashboard /api route (dashboardRoutes/calendarRoutes/exportRoutes/logoRoutes) isn't listed in some row's routes, if a row's team value disagrees with staffAccess.js, or if a plan-limited row's gate marker is gone
 - Unit costs in adminStats RATES (USD_TO_CAD env, default 1.38; Twilio minutes 0.0045 USD; number 1.15 USD/mo; Stripe 2.9% + C$0.30)
 
 ## Dashboard SPA
@@ -299,6 +300,13 @@ The daily intel email and research report describe Bimbly from competitor-monito
 4. Run npx jest tests/unit/bimblyContext.test.js
 5. Say in the reply to the user that the monitor's feature list was updated
 Skip this for bug fixes, refactors and internal changes nobody would see.
+
+### Every feature, change or customer-facing fix: update the admin Features tab in the same commit
+server/featureMatrix.js is the owner's feature list (admin console → Features). In the same commit:
+1. Add, edit or remove the FEATURES row (plans, owner, team, routes, note; plan-limited rows need a gate { file, pattern })
+2. Add a line at the TOP of CHANGES { date, kind: new|fix|change, text, commit }
+3. Run npx jest tests/unit/featureMatrix.test.js (a new /api route or a staff-access change fails it until the list is updated)
+Internal-only changes (refactors, admin console tweaks nobody in a shop sees) don't need a CHANGES line.
 
 ## Next Priorities
 1. Set STRIPE_WEBHOOK_SECRET in Render after creating the webhook endpoint in Stripe Dashboard
