@@ -165,6 +165,7 @@ describe('setup and pricing', () => {
     const params = STRIPE.accounts.create.mock.calls.at(-1)[0];
     expect(params.controller).toEqual({ stripe_dashboard: { type: 'full' }, fees: { payer: 'account' }, losses: { payments: 'stripe' } });
     expect(params.type).toBeUndefined();
+    expect(params.capabilities).toEqual({ card_payments: { requested: true }, transfers: { requested: true } });
     expect(db.updates[0].patch).toMatchObject({ stripe_connect_account_id: 'acct_new', stripe_connect_status: 'pending' });
   });
 

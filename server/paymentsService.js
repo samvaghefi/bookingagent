@@ -92,7 +92,8 @@ async function onboardingLink(business) {
       country: 'CA',
       email: business.email || undefined,
       business_profile: { name: business.name || undefined, mcc: '7230' }, // 7230 = barber and beauty shops
-      capabilities: { card_payments: { requested: true } },
+      // Stripe requires transfers alongside card_payments (checked against the sandbox 2026-11-30)
+      capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
       metadata: { business_id: business.id },
     });
     accountId = account.id;
