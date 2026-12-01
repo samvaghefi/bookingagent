@@ -70,3 +70,24 @@ test('a higher cap already set on an assistant is kept', async () => {
   expect((await vapi.withCallTools({ maxTokens: 4000, toolIds: [] })).maxTokens).toBe(4000);
   expect((await vapi.withCallTools({ maxTokens: 250, toolIds: [] })).maxTokens).toBe(vapi.MODEL_MAX_TOKENS);
 });
+
+// Without endCall the AI could not hang up, so calls ran on (and were billed) after goodbye.
+test('new and synced assistants can hang up and time out on silence', async () => {
+  const { axios, vapi } = load();
+  await vapi.createVapiAssistant(NAIL);
+  const created = axios.post.mock.calls.find(c => c[0].endsWith('/assistant'))[1];
+  expect(created.model.tools).toEqual([{ type: 'endCall' }]);
+  expect(created.silenceTimeoutSeconds).toBe(vapi.SILENCE_TIMEOUT_SECONDS);
+  await vapi.rebuildAndPatchVapiPrompt(NAIL, []);
+  const [, patched] = axios.patch.mock.calls[0];
+  expect(patched.model.tools).toEqual([{ type: 'endCall' }]);
+  expect(patched.silenceTimeoutSeconds).toBe(vapi.SILENCE_TIMEOUT_SECONDS);
+  expect(patched.model.messages.find(m => m.role === 'system').content).toContain('call endCall');
+});
+
+test('endCall is added once and other inline tools are kept', async () => {
+  const { vapi } = load();
+  const other = { type: 'transferCall' };
+  const m = await vapi.withCallTools({ toolIds: [], tools: [other, { type: 'endCall' }] });
+  expect(m.tools).toEqual([other, { type: 'endCall' }]);
+});

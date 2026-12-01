@@ -182,13 +182,23 @@ const ensureBookingTool = () => ensureTool(BOOKING_TOOL);
 // spoken replies stay as short as the prompt asks.
 const MODEL_MAX_TOKENS = 1000;
 
+// Vapi's built-in endCall tool: the AI hangs up after it says goodbye (the prompt says when).
+// Without it a call only ended when the caller hung up, so idle minutes were billed.
+const END_CALL_TOOL = { type: 'endCall' };
+
+// Backup for when nobody speaks (caller walked away, line left open): hang up after this
+// many seconds of silence. Vapi's default is 30.
+const SILENCE_TIMEOUT_SECONDS = 20;
+
 async function withCallTools(model) {
   const wanted = [await ensureAvailabilityTool(), await ensureServiceTool(), await ensureCallerTool(), await ensureBookingTool()];
   const current = (Array.isArray(model && model.toolIds) ? model.toolIds : []).filter(id => id !== LEGACY_BOOKING_TOOL_ID);
+  const inline = Array.isArray(model && model.tools) ? model.tools : [];
   return {
     ...(model || {}),
     maxTokens: Math.max(Number(model && model.maxTokens) || 0, MODEL_MAX_TOKENS),
     toolIds: [...current, ...wanted.filter(id => !current.includes(id))],
+    tools: [...inline.filter(t => t && t.type !== 'endCall'), END_CALL_TOOL],
   };
 }
 
@@ -295,6 +305,7 @@ async function createVapiAssistant(business, { services = [], businessHours = nu
   newConfig.server = webhookServer();
   newConfig.name = assistantNameFor(business);
   newConfig.firstMessage = greetingFor(business);
+  newConfig.silenceTimeoutSeconds = SILENCE_TIMEOUT_SECONDS;
 
   if (newConfig.model) {
     const updatedMessages = [...messages];
@@ -409,7 +420,7 @@ async function rebuildAndPatchVapiPrompt(business, services) {
   try {
     await axios.patch(
       `${VAPI_BASE}/assistant/${assistantId}`,
-      { model, firstMessage: greetingFor(business), name: assistantNameFor(business), server: webhookServer() },
+      { model, firstMessage: greetingFor(business), name: assistantNameFor(business), server: webhookServer(), silenceTimeoutSeconds: SILENCE_TIMEOUT_SECONDS },
       { headers: vapiHeaders(), timeout: 15000 }
     );
   } catch (err) {
@@ -431,4 +442,4 @@ async function syncToolDefinitions() {
   console.log('Vapi tool definitions updated');
 }
 
-module.exports = { MODEL_MAX_TOKENS, withCallTools, webhookServer, createVapiAssistant, deleteVapiAssistant, buildSystemPrompt, rebuildAndPatchVapiPrompt, ensureAvailabilityTool, ensureServiceTool, syncToolDefinitions, attachPhoneNumber, greetingFor, AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL, LEGACY_BOOKING_TOOL_ID };
+module.exports = { MODEL_MAX_TOKENS, SILENCE_TIMEOUT_SECONDS, withCallTools, webhookServer, createVapiAssistant, deleteVapiAssistant, buildSystemPrompt, rebuildAndPatchVapiPrompt, ensureAvailabilityTool, ensureServiceTool, syncToolDefinitions, attachPhoneNumber, greetingFor, AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL, LEGACY_BOOKING_TOOL_ID };

@@ -259,7 +259,7 @@ function bookedMessage(booking, tz = DEFAULT_TZ, { repeat = false, smsSent = tru
     `${parts}.`,
     smsSent ? 'A confirmation text was sent to the caller.' : '',
     'The booking is complete. Do NOT call bookAppointment again for this appointment.',
-    'Now tell the caller they are booked (day, time, team member), ask if there is anything else, and if not, thank them and say goodbye.',
+    'Now tell the caller they are booked (day, time, team member), ask if there is anything else, and if not, thank them, say goodbye and call endCall.',
   ].filter(Boolean).join(' ');
 }
 

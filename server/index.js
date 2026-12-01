@@ -467,7 +467,7 @@ app.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => {
           let reply = incomplete;
           if (attempts >= 5) {
             // Stuck: stop the loop so the call doesn't end in silence. The shop has the caller's number.
-            reply = 'NOT BOOKED, and do NOT call bookAppointment again on this call. Tell the caller you have their details and the shop will call or text them shortly to confirm the appointment. Then ask if there is anything else, and say goodbye.';
+            reply = 'NOT BOOKED, and do NOT call bookAppointment again on this call. Tell the caller you have their details and the shop will call or text them shortly to confirm the appointment. Then ask if there is anything else; if not, say goodbye and call endCall.';
             if (attempts === 5) {
               sendOwnerEmail(business, `Call needs a follow-up: ${business.name}`,
                 `The AI receptionist could not complete a booking on a call.\n\nCaller: ${bookingData.name || 'unknown'}\nPhone: ${bookingData.customerPhone || phoneNumber || 'unknown'}\nService: ${bookingData.service || 'unknown'}\nDate: ${bookingData.date || 'unknown'}  Time: ${bookingData.time || 'unknown'}\nTeam member: ${bookingData.preferredBarber || 'any'}\nVapi call: ${callId || 'n/a'}\n\nPlease contact them to confirm.`, { toShop: true }).catch(() => {});
