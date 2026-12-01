@@ -19,7 +19,7 @@
   const PLAN_INFO = {
     solo: {
       name: 'Solo', who: 'Just you', price: 39, teamLimit: 1,
-      features: ['1 team member', 'Everything every plan includes', '"Powered by Bimbly" shown on your booking page'],
+      features: ['1 team member', 'Everything every plan includes'],
     },
     starter: {
       name: 'Starter', who: '2 to 4 people', price: 99, teamLimit: 4,

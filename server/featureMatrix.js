@@ -56,7 +56,7 @@ const FEATURES = [
   { area: 'Booking page & payments', feature: 'Online booking page (link for Google Maps and Instagram)', owner: 'auto', team: 'auto', note: 'Uses the same availability as the AI.' },
   { area: 'Booking page & payments', feature: 'Change the booking page link', owner: 'yes', team: 'no', routes: ['PUT /api/business/slug'] },
   { area: 'Booking page & payments', feature: 'Your logo on the booking page', plans: ['starter', 'pro'], owner: 'yes', team: 'no', routes: ['POST /api/business/logo', 'DELETE /api/business/logo'], gate: { file: 'server/logoRoutes.js', pattern: /plan === 'solo'/ } },
-  { area: 'Booking page & payments', feature: '"Powered by Bimbly" shown on the booking page', owner: 'auto', team: 'auto', flag: 'Plans say Solo only, but the booking page shows it on every plan. Decide which is right.' },
+  { area: 'Booking page & payments', feature: '"Powered by Bimbly" shown on the booking page', owner: 'auto', team: 'auto', note: 'On every plan. Not advertised as a plan feature.' },
   { area: 'Booking page & payments', feature: 'Booking Terms, Privacy and Cookies pages for customers', owner: 'auto', team: 'auto' },
   { area: 'Booking page & payments', feature: 'Connect Stripe to take payments (pay online, prepay to book, sales tax)', owner: 'yes', team: 'no', routes: ['GET /api/payments/status', 'POST /api/payments/connect', 'POST /api/payments/stripe-dashboard'], note: 'Money goes straight to the shop; Bimbly takes no cut.' },
   { area: 'Booking page & payments', feature: 'Charge or waive a no-show deposit', owner: 'yes', team: 'no', routes: ['POST /api/bookings/:id/no-show', 'POST /api/bookings/:id/waive-deposit'] },
@@ -101,7 +101,8 @@ const FEATURES = [
 
 // What changed, newest first. Add a line here with every feature or customer-facing fix.
 const CHANGES = [
-  { date: '2026-12-01', kind: 'new', text: 'Admin console: this Features page', commit: '' },
+  { date: '2026-12-01', kind: 'change', text: '"Powered by Bimbly" stays on every plan\'s booking page; no longer listed as a Solo plan feature (pricing pages too)', commit: '' },
+  { date: '2026-12-01', kind: 'new', text: 'Admin console: this Features page', commit: 'db4d625' },
   { date: '2026-12-01', kind: 'new', text: 'AI hangs up after saying goodbye, and on silent lines', commit: '0175b46' },
   { date: '2026-12-01', kind: 'fix', text: 'Booking page: phone-friendly calendar; selected time no longer turns purple on mobile', commit: '49047fa' },
   { date: '2026-11-30', kind: 'new', text: 'Online payments, prepay to book and no-show deposits through Stripe, live for all shops', commit: '2d05447' },
