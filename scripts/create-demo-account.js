@@ -52,6 +52,7 @@ const FRAMAR_SHOP = {
   name: 'Framar Salon',
   owner_name: 'Daniela Moreno',
   email: FRAMAR_EMAIL,
+  payments_mode: 'test', // demo shops always use Stripe's sandbox (no real money)
   billing_email: FRAMAR_EMAIL,
   phone: '+19058811151',
   address: '8865 Yonge Street, Richmond Hill, Ontario L4C 6Z1',
@@ -150,6 +151,7 @@ const FADE_SHOP = {
   name: 'Fade Room',
   owner_name: 'Jay Morris',
   email: FADE_EMAIL,
+  payments_mode: 'test', // demo shops always use Stripe's sandbox (no real money)
   billing_email: FADE_EMAIL,
   phone: '+14165550142', // fictional 555-01xx
   address: '88 Dundas St W, Toronto, ON',
@@ -1102,6 +1104,7 @@ const MINH_SHOP = {
   name: 'Minh Nail Bar',
   owner_name: 'Linh Tran',
   email: MINH_EMAIL,
+  payments_mode: 'test', // demo shops always use Stripe's sandbox (no real money)
   billing_email: MINH_EMAIL,
   phone: '+14165550155', // fictional 555-01xx; the real salon's number is not used
   address: '28 Finch Avenue West, Unit 106, North York, Ontario',
