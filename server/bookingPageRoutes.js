@@ -323,8 +323,14 @@ router.get('/pay/done', async (req, res) => {
   try { bookingId = payments.readPayToken(String(req.query.t || '')); } catch {
     return res.status(400).send(payPage('Link expired', 'Check your text messages for your booking confirmation.'));
   }
-  const { booking, business } = await bookingAndShop(bookingId);
+  let { booking, business } = await bookingAndShop(bookingId);
   if (!booking) return res.status(404).send(payPage('Booking not found', 'Please contact the shop.'));
+  try {
+    const r = await payments.syncBookingPayment(business, booking, { onPaid: notifyBooking });
+    if (r === 'booking paid') ({ booking } = await bookingAndShop(bookingId));
+  } catch (e) {
+    console.error('⚠️  Could not check the payment with Stripe:', e.message);
+  }
   const when = `${booking.appointment_date} at ${String(booking.appointment_time).slice(0, 5)}`;
   if (booking.payment_status === 'paid') {
     return res.send(payPage("You're booked and paid", `Thanks! Your appointment at ${business.name} on ${when} is confirmed. You'll get a confirmation text shortly.`));

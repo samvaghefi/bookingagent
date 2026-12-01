@@ -349,7 +349,18 @@ async function handleConnectEvent(event, hooks = {}) {
   return 'ignored';
 }
 
+// Asks Stripe about a booking's Checkout directly (when the customer comes back from
+// paying), so a late or missed webhook never leaves a paid booking "pending".
+async function syncBookingPayment(business, booking, hooks = {}) {
+  if (!booking || booking.payment_status !== 'pending' || !booking.stripe_checkout_session_id) return 'nothing to check';
+  const account = booking.stripe_account_id || business.stripe_connect_account_id;
+  const session = await stripeFor(business).checkout.sessions.retrieve(booking.stripe_checkout_session_id, { stripeAccount: account });
+  if (session.status !== 'complete') return 'not paid yet';
+  return handleConnectEvent({ type: 'checkout.session.completed', account, data: { object: session } }, hooks);
+}
+
 module.exports = {
+  syncBookingPayment,
   stripeFor, modeFor, paymentsAvailable, connectReady, depositsActive, onlinePaymentMode,
   onboardingLink, refreshStatus, stripeDashboardLink, statusFromAccount,
   priceServices, payToken, readPayToken, createBookingCheckout, refundBooking,

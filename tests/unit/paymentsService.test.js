@@ -184,3 +184,20 @@ describe('setup and pricing', () => {
     expect(await payments.priceServices({ ...SHOP, province: 'ON' }, ['Free consult'])).toBeNull();
   });
 });
+
+describe('syncBookingPayment (customer back from Stripe)', () => {
+  test('marks the booking paid when Stripe says the Checkout is complete', async () => {
+    const { payments, db } = load({ businesses: [SHOP], bookings: [{ ...BOOKING, payment_required: false, stripe_account_id: 'acct_1' }] });
+    STRIPE.checkout = { sessions: { retrieve: jest.fn().mockResolvedValue({ id: 'cs_1', status: 'complete', payment_status: 'paid', payment_intent: 'pi_9', amount_total: 4520, metadata: { kind: 'booking_payment', booking_id: 'bk1' } }) } };
+    expect(await payments.syncBookingPayment(SHOP, { ...BOOKING, stripe_account_id: 'acct_1' })).toBe('booking paid');
+    expect(STRIPE.checkout.sessions.retrieve).toHaveBeenCalledWith('cs_1', { stripeAccount: 'acct_1' });
+    expect(patches(db)[0]).toMatchObject({ payment_status: 'paid', stripe_payment_intent_id: 'pi_9' });
+  });
+
+  test('leaves it alone while unpaid', async () => {
+    const { payments, db } = load({ businesses: [SHOP], bookings: [BOOKING] });
+    STRIPE.checkout = { sessions: { retrieve: jest.fn().mockResolvedValue({ status: 'open' }) } };
+    expect(await payments.syncBookingPayment(SHOP, BOOKING)).toBe('not paid yet');
+    expect(patches(db)).toHaveLength(0);
+  });
+});
