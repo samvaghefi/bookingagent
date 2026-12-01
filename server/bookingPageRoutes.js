@@ -10,7 +10,6 @@ const { sendCustomerSMS, sendOwnerEmail }  = require('./notificationService');
 const { maybeScheduleReminder }            = require('./reminderService');
 const { createDepositToken }               = require('./depositService');
 const payments                             = require('./paymentsService');
-const { escapeHtml }                       = require('./security');
 const { ensureClient }                     = require('./clientService'); // already exists at server/depositService.js
 
 const router   = express.Router();
@@ -296,14 +295,8 @@ function notifyBooking(business, booking) {
   })();
 }
 
-// ── Pay-online pages ──────────────────────────────────────────────────────────
-function payPage(title, body, link) {
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title>`
-    + '<style>body{font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc;color:#111827;padding:16px;box-sizing:border-box}'
-    + 'div{background:#fff;border-radius:16px;box-shadow:0 1px 4px rgba(0,0,0,.08);text-align:center;max-width:420px;padding:32px 28px}h2{margin:0 0 10px}p{color:#374151;line-height:1.5}'
-    + 'a.btn{display:inline-block;margin-top:14px;background:#534AB7;color:#fff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px}</style></head>'
-    + `<body><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(body)}</p>${link ? `<a class="btn" href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a>` : ''}</div></body></html>`;
-}
+// ── Pay-online pages (server/payPages.js) ────────────────────────────────────
+const payPages = require('./payPages');
 
 async function bookingAndShop(bookingId) {
   const { data: booking } = await supabase.from('bookings').select('*').eq('id', bookingId).maybeSingle();
@@ -312,61 +305,67 @@ async function bookingAndShop(bookingId) {
   return { booking, business };
 }
 
-function bookAgainLink(business) {
-  const { bookingPageUrl } = require('./appUrl');
-  return business && business.booking_slug ? { href: bookingPageUrl(business.booking_slug), label: 'Book again' } : null;
-}
-
-// After Stripe: the webhook may land a moment later, so "processing" is normal
+// After Stripe. Bimbly asks Stripe directly too, so a late webhook doesn't matter;
+// while still unconfirmed the page reloads itself every few seconds.
 router.get('/pay/done', async (req, res) => {
   let bookingId;
-  try { bookingId = payments.readPayToken(String(req.query.t || '')); } catch {
-    return res.status(400).send(payPage('Link expired', 'Check your text messages for your booking confirmation.'));
+  const token = String(req.query.t || '');
+  try { bookingId = payments.readPayToken(token); } catch {
+    return res.status(400).send(payPages.messagePage(null, 'This link has expired', 'Check your text messages for your booking details.'));
   }
   let { booking, business } = await bookingAndShop(bookingId);
-  if (!booking) return res.status(404).send(payPage('Booking not found', 'Please contact the shop.'));
+  if (!booking || !business) return res.status(404).send(payPages.messagePage(null, 'Booking not found', 'Please contact the shop.'));
   try {
     const r = await payments.syncBookingPayment(business, booking, { onPaid: notifyBooking });
     if (r === 'booking paid') ({ booking } = await bookingAndShop(bookingId));
   } catch (e) {
     console.error('⚠️  Could not check the payment with Stripe:', e.message);
   }
-  const when = `${booking.appointment_date} at ${String(booking.appointment_time).slice(0, 5)}`;
-  if (booking.payment_status === 'paid') {
-    return res.send(payPage("You're booked and paid", `Thanks! Your appointment at ${business.name} on ${when} is confirmed. You'll get a confirmation text shortly.`));
+  if (booking.status === 'cancelled') {
+    return res.send(payPages.messagePage(business, 'Booking not held', 'The time was released because payment wasn\'t completed in time. Please book again.', payPages.bookAgainLink(business)));
   }
-  res.send(payPage('Payment received', `Your payment is being confirmed. You'll get a text from ${business.name} about your appointment on ${when} in a moment.`));
+  res.send(payPages.confirmationPage(business, booking, { icsHref: `/pay/ics?t=${encodeURIComponent(token)}` }));
+});
+
+// Calendar file for the confirmation page
+router.get('/pay/ics', async (req, res) => {
+  let bookingId;
+  try { bookingId = payments.readPayToken(String(req.query.t || '')); } catch { return res.status(400).send('Link expired.'); }
+  const { booking, business } = await bookingAndShop(bookingId);
+  if (!booking || !business) return res.status(404).send('Not found.');
+  res.set('Content-Type', 'text/calendar; charset=utf-8');
+  res.set('Content-Disposition', 'attachment; filename="appointment.ics"');
+  res.send(payPages.icsFile(business, booking));
 });
 
 // Resume or retry paying for a booking (Stripe's "back" link, or a second try)
 router.get('/pay/:token', async (req, res) => {
   let bookingId;
   try { bookingId = payments.readPayToken(req.params.token); } catch {
-    return res.status(400).send(payPage('Link expired', 'This payment link has expired. If you still want the appointment, please book again.'));
+    return res.status(400).send(payPages.messagePage(null, 'This link has expired', 'If you still want the appointment, please book again.'));
   }
   try {
     const { booking, business } = await bookingAndShop(bookingId);
-    if (!booking || !business) return res.status(404).send(payPage('Booking not found', 'Please contact the shop.'));
+    if (!booking || !business) return res.status(404).send(payPages.messagePage(null, 'Booking not found', 'Please contact the shop.'));
     if (booking.payment_status === 'paid') return res.redirect(303, `/pay/done?t=${encodeURIComponent(req.params.token)}`);
     if (booking.status === 'cancelled') {
-      return res.send(payPage('Booking not held', 'The time was released because payment was not completed. Please book again.', bookAgainLink(business)));
+      return res.send(payPages.messagePage(business, 'Booking not held', 'The time was released because payment wasn\'t completed in time. Please book again.', payPages.bookAgainLink(business)));
     }
-    if (booking.payment_status !== 'pending' || !payments.connectReady(business)) {
-      return res.send(payPage("You're booked", `Your appointment at ${business.name} is booked. You can pay at the shop.`));
-    }
-    const priced = await payments.priceServices(business, (booking.service_ids && booking.service_ids.length) ? booking.service_ids : []);
-    if (!priced) return res.send(payPage("You're booked", `Your appointment at ${business.name} is booked. You can pay at the shop.`));
+    const atShop = () => res.send(payPages.messagePage(business, "You're booked",
+      `Your appointment on ${payPages.whenText(business, booking)} is confirmed. You can pay at the shop.`, null, 'ok'));
+    if (booking.payment_status !== 'pending' || !payments.connectReady(business)) return atShop();
+    const priced = await payments.priceServices(business, booking.service_ids || []);
+    if (!priced) return atShop();
     const url = await payments.createBookingCheckout(business, booking, priced);
     if (req.query.cancelled) {
-      const note = booking.payment_required
-        ? `Your time is held for ${payments.PAY_WINDOW_MIN} minutes. Pay now to confirm it.`
-        : "You're still booked and can pay at the shop, or pay online now.";
-      return res.send(payPage('Payment not finished', note, { href: url, label: 'Pay now' }));
+      return booking.payment_required
+        ? res.send(payPages.messagePage(business, 'Payment not finished', `Your time is held for ${payments.PAY_WINDOW_MIN} minutes. Pay now to confirm your appointment.`, { href: url, label: 'Pay now' }, 'wait'))
+        : res.send(payPages.messagePage(business, "You're still booked", `Your appointment on ${payPages.whenText(business, booking)} is confirmed. You can pay at the shop, or pay online now.`, { href: url, label: 'Pay online now' }, 'ok'));
     }
     res.redirect(303, url);
   } catch (err) {
     console.error('GET /pay/:token error:', err.message);
-    res.status(500).send(payPage('Something went wrong', 'Please try again in a moment or contact the shop.'));
+    res.status(500).send(payPages.messagePage(null, 'Something went wrong', 'Please try again in a moment or contact the shop.'));
   }
 });
 
