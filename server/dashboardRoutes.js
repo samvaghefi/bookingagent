@@ -52,7 +52,7 @@ router.get('/api/business', async (req, res) => {
         'stripe_subscription_id', 'is_active', 'created_at', 'call_recording_enabled', 'supported_languages',
         'twilio_phone', 'timezone', 'barbers', 'team_members', 'plan',
         'deposit_enabled', 'deposit_amount',
-        'payments_mode', 'stripe_connect_account_id', 'stripe_connect_status', 'online_payment',
+        'payments_mode', 'stripe_connect_account_id', 'stripe_connect_status', 'online_payment', 'collect_sales_tax', 'province',
         'queue_enabled', 'queue_notify_timeout',
         'booking_slug', 'logo_url'
       ].join(', '))
@@ -125,11 +125,12 @@ function normalizeTeamMembers(raw) {
 }
 
 router.put('/api/business', async (req, res) => {
-  const allowed = ['name', 'owner_name', 'phone', 'address', 'business_hours', 'ai_name', 'business_type', 'timezone', 'barbers', 'team_members', 'deposit_enabled', 'deposit_amount', 'queue_enabled', 'queue_notify_timeout', 'online_payment'];
+  const allowed = ['name', 'owner_name', 'phone', 'address', 'business_hours', 'ai_name', 'business_type', 'timezone', 'barbers', 'team_members', 'deposit_enabled', 'deposit_amount', 'queue_enabled', 'queue_notify_timeout', 'online_payment', 'collect_sales_tax'];
   const updates = {};
   allowed.forEach(field => {
     if (req.body[field] !== undefined) updates[field] = req.body[field];
   });
+  if (updates.collect_sales_tax !== undefined) updates.collect_sales_tax = updates.collect_sales_tax === true;
   // Deposits and online payments go through the shop's own Stripe account only
   if (updates.online_payment !== undefined || updates.deposit_enabled === true) {
     const { data: shop } = await supabase.from('businesses')
@@ -1558,6 +1559,9 @@ router.get('/api/payments/status', async (req, res) => {
       status, // null (not started) | pending | review | active
       requirements_due: requirements.length,
       online_payment: shop.online_payment || 'off',
+      collect_sales_tax: shop.collect_sales_tax !== false,
+      tax_rates: require('./salesTax').taxRates({ ...shop, collect_sales_tax: true }).map(require('./salesTax').rateLabel),
+      province: shop.province || null,
     });
   } catch (err) {
     console.error('GET /api/payments/status error:', err.message);

@@ -54,7 +54,7 @@ router.get('/api/book/:businessId/info', async (req, res) => {
   try {
     const { data: business, error } = await supabase
       .from('businesses')
-      .select('id, name, address, business_hours, barbers, team_members, timezone, business_type, logo_url, deposit_enabled, deposit_amount, payments_mode, stripe_connect_account_id, stripe_connect_status, online_payment')
+      .select('id, name, address, business_hours, barbers, team_members, timezone, business_type, logo_url, deposit_enabled, deposit_amount, payments_mode, stripe_connect_account_id, stripe_connect_status, online_payment, province, collect_sales_tax')
       .eq('id', req.params.businessId)
       .eq('is_active', true)
       .single();
@@ -89,6 +89,8 @@ router.get('/api/book/:businessId/info', async (req, res) => {
         deposit_enabled: payments.depositsActive(business),
         deposit_amount:  payments.depositsActive(business) ? business.deposit_amount : null,
         online_payment:  payments.onlinePaymentMode(business),
+        // Sales tax added to online payments (menu prices are before tax)
+        sales_tax:       payments.onlinePaymentMode(business) === 'off' ? [] : require('./salesTax').taxRates(business),
       },
       services: sorted,
       // Grouped for display: categories → sub-categories → services (ids only; details are in services)
@@ -221,11 +223,12 @@ router.post('/api/book/:businessId', async (req, res) => {
     // The price comes from the shop's menu; a service with no price → pay at the shop.
     const payMode = payments.onlinePaymentMode(business);
     const priced = (payMode === 'required' || (payMode === 'optional' && payOnline === true))
-      ? await payments.priceServices(business.id, record.service_ids || [])
+      ? await payments.priceServices(business, record.service_ids || [])
       : null;
     record.payment_status   = priced ? 'pending' : (payMode === 'off' ? 'none' : 'pay_in_person');
     record.payment_required = !!priced && payMode === 'required';
     record.payment_amount   = priced ? priced.total : null;
+    record.tax_amount       = priced ? priced.tax : null;
     // A card hold for no-shows only when they aren't paying in full now
     const wantsDeposit = payments.depositsActive(business) && !priced;
     record.deposit_status = wantsDeposit ? 'pending' : 'none';
@@ -345,7 +348,7 @@ router.get('/pay/:token', async (req, res) => {
     if (booking.payment_status !== 'pending' || !payments.connectReady(business)) {
       return res.send(payPage("You're booked", `Your appointment at ${business.name} is booked. You can pay at the shop.`));
     }
-    const priced = await payments.priceServices(business.id, (booking.service_ids && booking.service_ids.length) ? booking.service_ids : []);
+    const priced = await payments.priceServices(business, (booking.service_ids && booking.service_ids.length) ? booking.service_ids : []);
     if (!priced) return res.send(payPage("You're booked", `Your appointment at ${business.name} is booked. You can pay at the shop.`));
     const url = await payments.createBookingCheckout(business, booking, priced);
     if (req.query.cancelled) {

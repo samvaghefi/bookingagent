@@ -423,17 +423,23 @@ function paysOnline() {
 function updateConfirmLabel() {
   document.getElementById('confirmBtn').textContent = paysOnline() ? 'Continue to payment' : 'Confirm Booking';
 }
+function money(n) { return `$${Number(n).toFixed(2).replace(/\.00$/, '')}`; }
 function renderPayChoice(total) {
   const box = document.getElementById('payChoice');
   const mode = payMode();
-  const amt = total ? `$${Number(total).toFixed(2).replace(/\.00$/, '')}` : '';
+  // Online payments add the shop's sales tax (menu prices are before tax)
+  const taxes = state.info?.business?.sales_tax || [];
+  const subCents = Math.round(Number(total || 0) * 100);
+  const taxCents = taxes.reduce((s, t) => s + Math.round(subCents * t.rate), 0);
+  const taxText = taxes.length ? ` (${money(total)} + ${taxes.map(t => t.label).join(' + ')} ${money(taxCents / 100)})` : '';
+  const amt = total ? money((subCents + taxCents) / 100) : '';
   if (mode === 'off' || !allPriced()) {
     box.innerHTML = mode !== 'off' ? '<p class="pay-note">You\'ll pay at the shop.</p>' : '';
   } else if (mode === 'required') {
-    box.innerHTML = `<p class="pay-note">${esc(cfg.businessName || 'This shop')} asks you to pay ${esc(amt)} online to confirm. Your time is held for 30 minutes while you pay.</p>`;
+    box.innerHTML = `<p class="pay-note">${esc(cfg.businessName || 'This shop')} asks you to pay ${esc(amt)}${esc(taxText)} online to confirm. Your time is held for 30 minutes while you pay.</p>`;
   } else {
     box.innerHTML = `<div class="pay-choice" role="radiogroup" aria-label="How would you like to pay?">
-      <label class="pay-opt"><input type="radio" name="payWhen" value="now" onchange="updateConfirmLabel()"><div><strong>Pay now${amt ? ' · ' + esc(amt) : ''}</strong><span>Secure card payment by Stripe</span></div></label>
+      <label class="pay-opt"><input type="radio" name="payWhen" value="now" onchange="updateConfirmLabel()"><div><strong>Pay now${amt ? ' · ' + esc(amt) : ''}</strong><span>${taxText ? esc('Includes tax' + taxText) + '. ' : ''}Secure card payment by Stripe</span></div></label>
       <label class="pay-opt"><input type="radio" name="payWhen" value="later" checked onchange="updateConfirmLabel()"><div><strong>Pay at the shop</strong><span>Pay in person at your appointment</span></div></label>
     </div>`;
   }

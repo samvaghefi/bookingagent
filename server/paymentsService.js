@@ -3,10 +3,12 @@
 /**
  * Online payments and no-show deposits through Stripe Connect.
  *
- * Each shop has its own Stripe Express account (connected account). Every charge
- * is a DIRECT charge made on that account: the shop is the merchant, Stripe takes
- * its fee from the payment and pays the rest to the shop's bank. Bimbly never
- * holds the money and takes no application fee.
+ * Each shop has its own Stripe account (connected account) with the full Stripe
+ * Dashboard. Stripe bills the shop for its fees and is responsible for fraud and
+ * chargeback losses (controller: fees.payer 'account', losses.payments 'stripe').
+ * Every charge is a DIRECT charge on that account: the shop is the merchant,
+ * Stripe takes its fee from the payment (and keeps it on refunds) and pays the
+ * rest to the shop's bank. Bimbly never holds the money and takes no fee.
  *
  * Only shops with businesses.payments_mode set can use this:
  *   'test' → Stripe sandbox keys (STRIPE_TEST_SECRET_KEY), 'live' → live keys.
@@ -17,6 +19,7 @@ const Stripe = require('stripe');
 const { createClient } = require('@supabase/supabase-js');
 const jwt = require('jsonwebtoken');
 const { customerUrl, dashboardUrl } = require('./appUrl');
+const { taxLines, rateLabel } = require('./salesTax');
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
 
@@ -81,11 +84,15 @@ async function onboardingLink(business) {
   let accountId = business.stripe_connect_account_id;
   if (!accountId) {
     const account = await stripe.accounts.create({
-      type: 'express',
+      controller: {
+        stripe_dashboard: { type: 'full' },
+        fees: { payer: 'account' },
+        losses: { payments: 'stripe' },
+      },
       country: 'CA',
       email: business.email || undefined,
       business_profile: { name: business.name || undefined, mcc: '7230' }, // 7230 = barber and beauty shops
-      capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
+      capabilities: { card_payments: { requested: true } },
       metadata: { business_id: business.id },
     });
     accountId = account.id;
@@ -111,19 +118,20 @@ async function refreshStatus(business) {
   return { status, requirements: (account.requirements && account.requirements.currently_due) || [] };
 }
 
+// Shops sign in to their own Stripe Dashboard with the login they made during setup
 async function stripeDashboardLink(business) {
   if (!business.stripe_connect_account_id) throw Object.assign(new Error('Stripe is not set up yet.'), { status: 400 });
-  const link = await stripeFor(business).accounts.createLoginLink(business.stripe_connect_account_id);
-  return link.url;
+  return modeFor(business) === 'test' ? 'https://dashboard.stripe.com/test/dashboard' : 'https://dashboard.stripe.com/';
 }
 
 // ── Booking payments ─────────────────────────────────────────────────────────
 
-// Price of the chosen services from the shop's own menu (never trusts the browser).
-// Returns null when any service has no price, so it can't be paid online.
-async function priceServices(businessId, serviceNames) {
+// Price of the chosen services from the shop's own menu (never trusts the browser),
+// plus sales tax for the shop's province. Returns null when any service has no
+// price, so it can't be paid online.
+async function priceServices(business, serviceNames) {
   const { data } = await supabase.from('services')
-    .select('name, price').eq('business_id', businessId).eq('is_active', true);
+    .select('name, price').eq('business_id', business.id).eq('is_active', true);
   const byName = new Map((data || []).map(s => [String(s.name).trim().toLowerCase(), s]));
   const items = [];
   for (const raw of serviceNames) {
@@ -133,7 +141,10 @@ async function priceServices(businessId, serviceNames) {
     items.push({ name: svc.name, cents });
   }
   if (!items.length) return null;
-  return { items, total: items.reduce((s, i) => s + i.cents, 0) };
+  const subtotal = items.reduce((s, i) => s + i.cents, 0);
+  const taxes = taxLines(business, subtotal);
+  const tax = taxes.reduce((s, t) => s + t.cents, 0);
+  return { items, subtotal, taxes, tax, total: subtotal + tax };
 }
 
 function payToken(bookingId) {
@@ -153,10 +164,16 @@ async function createBookingCheckout(business, booking, priced) {
   const stripe = stripeFor(business);
   const session = await stripe.checkout.sessions.create({
     mode: 'payment',
-    line_items: priced.items.map(i => ({
-      quantity: 1,
-      price_data: { currency: 'cad', unit_amount: i.cents, product_data: { name: i.name } },
-    })),
+    line_items: [
+      ...priced.items.map(i => ({
+        quantity: 1,
+        price_data: { currency: 'cad', unit_amount: i.cents, product_data: { name: i.name } },
+      })),
+      ...(priced.taxes || []).filter(t => t.cents > 0).map(t => ({
+        quantity: 1,
+        price_data: { currency: 'cad', unit_amount: t.cents, product_data: { name: rateLabel(t) } },
+      })),
+    ],
     customer_email: booking.customer_email || undefined,
     payment_intent_data: {
       description: `${business.name}: ${booking.appointment_date} ${String(booking.appointment_time).slice(0, 5)}`,
@@ -171,6 +188,7 @@ async function createBookingCheckout(business, booking, priced) {
     stripe_checkout_session_id: session.id,
     stripe_account_id: business.stripe_connect_account_id,
     payment_amount: priced.total,
+    tax_amount: priced.tax || 0,
   }).eq('id', booking.id);
   return session.url;
 }

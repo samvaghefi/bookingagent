@@ -3433,6 +3433,7 @@ function PaymentsSettings({ business, onSaved }) {
       const d = await api(kind === 'connect' ? '/api/payments/connect' : '/api/payments/stripe-dashboard', { method: 'POST' });
       if (kind === 'connect') window.location.href = d.url;
       else { window.open(d.url, '_blank', 'noopener'); setOpening(false); }
+      // The Stripe Dashboard uses the Stripe login made during setup
     } catch (err) {
       toast(err.message, 'error');
       setOpening(false);
@@ -3453,7 +3454,7 @@ function PaymentsSettings({ business, onSaved }) {
     <>
       {info.test_mode && <Notice type="info">Test mode: payments use Stripe's sandbox, so no real money moves. Pay with card 4242 4242 4242 4242, any future date and any CVC.</Notice>}
       <Card title="Stripe account" badge={<span className={`badge ${ready ? 'badge--green' : 'badge--amber'}`}>{statusText}</span>}
-        description="Customers' payments go straight to your bank account through Stripe. Stripe takes its fee (about 2.9% + 30¢ per card payment) before paying you; Bimbly never holds your money.">
+        description="Customers' payments go straight to your bank account through Stripe. Stripe takes its fee (about 2.9% + 30¢ per card payment) before paying you, and keeps it if you refund. Bimbly never holds your money.">
         <div className="stack">
           {!ready && (
             <p className="muted">{info.status
@@ -3462,28 +3463,31 @@ function PaymentsSettings({ business, onSaved }) {
           )}
           <div className="row">
             {!ready && <button className="btn btn--primary" disabled={opening} onClick={() => openStripe('connect')}>{info.status ? 'Continue Stripe setup' : 'Set up payments with Stripe'}</button>}
-            {info.status && info.status !== 'pending' && <button className="btn btn--secondary" disabled={opening} onClick={() => openStripe('dashboard')}>Open Stripe (payouts and payments)</button>}
+            {info.status && info.status !== 'pending' && <button className="btn btn--secondary" disabled={opening} onClick={() => openStripe('dashboard')}>Open your Stripe Dashboard</button>}
             {info.status && <button className="btn btn--ghost" onClick={load}>Refresh</button>}
           </div>
         </div>
       </Card>
-      <OnlinePaymentSettings business={business} ready={ready} onSaved={onSaved} />
+      <OnlinePaymentSettings business={business} info={info} ready={ready} onSaved={onSaved} />
       <DepositSettings business={business} ready={ready} onSaved={onSaved} />
     </>
   );
 }
 
-function OnlinePaymentSettings({ business, ready, onSaved }) {
-  const [mode, setMode] = useState(business.online_payment || 'off');
+function OnlinePaymentSettings({ business, info, ready, onSaved }) {
+  const [form, setForm] = useState({ mode: business.online_payment || 'off', tax: business.collect_sales_tax !== false });
+  const mode = form.mode;
+  const setMode = m => setForm(f => ({ ...f, mode: m }));
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useStatus();
-  const [dirty, markSaved] = useDirty(mode);
+  const [dirty, markSaved] = useDirty(form);
+  const taxNames = (info && info.tax_rates || []).join(' + ');
   const save = async () => {
     setSaving(true); setStatus(null);
     try {
-      await api('/api/business', { method: 'PUT', body: JSON.stringify({ online_payment: mode }) });
-      markSaved(mode);
-      onSaved({ online_payment: mode });
+      await api('/api/business', { method: 'PUT', body: JSON.stringify({ online_payment: form.mode, collect_sales_tax: form.tax }) });
+      markSaved(form);
+      onSaved({ online_payment: form.mode, collect_sales_tax: form.tax });
       setStatus('success', 'Saved');
     } catch (err) {
       setStatus('error', err.message);
@@ -3506,6 +3510,11 @@ function OnlinePaymentSettings({ business, ready, onSaved }) {
           </label>
         ))}
         {!ready && <p className="muted">Set up your Stripe account first.</p>}
+        {taxNames && (
+          <SwitchRow id="sales-tax" title={`Add sales tax (${taxNames})`}
+            description={`Added on top of your menu prices for online payments, based on your province (${info.province}). Turn this off if you aren't registered for GST/HST, for example as a small supplier earning under $30,000 a year.`}
+            checked={form.tax} disabled={!ready} onChange={v => setForm(f => ({ ...f, tax: v }))} />
+        )}
       </fieldset>
     </Card>
   );

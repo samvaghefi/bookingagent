@@ -26,6 +26,8 @@ const STRIPE = {
   setupIntents: { retrieve: jest.fn().mockResolvedValue({ payment_method: 'pm_1' }) },
   paymentIntents: { create: jest.fn().mockResolvedValue({ id: 'pi_dep' }) },
   refunds: { create: jest.fn().mockResolvedValue({ id: 're_1' }) },
+  accounts: { create: jest.fn().mockResolvedValue({ id: 'acct_new' }) },
+  accountLinks: { create: jest.fn().mockResolvedValue({ url: 'https://connect.stripe.com/setup/x' }) },
 };
 
 function load(tables) {
@@ -152,5 +154,29 @@ describe('charges happen on the shop\'s own account', () => {
   test('refund refused without an online payment', async () => {
     const { payments } = load({});
     await expect(payments.refundBooking(SHOP, { payment_status: 'pay_in_person' })).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe('setup and pricing', () => {
+  test('new shop account: Stripe bills the shop and carries losses (Bimbly is not liable)', async () => {
+    const { payments, db } = load({});
+    const url = await payments.onboardingLink({ id: 'biz9', name: 'Shop', email: 'a@b.c', payments_mode: 'test' });
+    expect(url).toMatch(/connect\.stripe\.com/);
+    const params = STRIPE.accounts.create.mock.calls.at(-1)[0];
+    expect(params.controller).toEqual({ stripe_dashboard: { type: 'full' }, fees: { payer: 'account' }, losses: { payments: 'stripe' } });
+    expect(params.type).toBeUndefined();
+    expect(db.updates[0].patch).toMatchObject({ stripe_connect_account_id: 'acct_new', stripe_connect_status: 'pending' });
+  });
+
+  test('shops without payments can\'t start setup', async () => {
+    const { payments } = load({});
+    await expect(payments.onboardingLink({ id: 'x' })).rejects.toMatchObject({ status: 403 });
+  });
+
+  test('price comes from the menu, plus the province\'s tax', async () => {
+    const { payments } = load({ services: [{ name: "Men's Haircut", price: 35, business_id: 'biz1', is_active: true }, { name: 'Free consult', price: 0, business_id: 'biz1', is_active: true }] });
+    const priced = await payments.priceServices({ ...SHOP, province: 'ON' }, ["men's haircut"]);
+    expect(priced).toMatchObject({ subtotal: 3500, tax: 455, total: 3955 });
+    expect(await payments.priceServices({ ...SHOP, province: 'ON' }, ['Free consult'])).toBeNull();
   });
 });
