@@ -57,6 +57,7 @@ const NOT_YET_BUILT = [
   { feature: 'Automatic Google review request texts after a visit', appears: /reviewRequest|review_request|sendReviewSMS/ },
   { feature: 'AI recognising returning callers by phone number (greeting by name, "same as last time?")', appears: /recogni[sz]eCaller|returningCaller/ },
   { feature: 'Reserve with Google integration', appears: /reserve.?with.?google/i },
+  { feature: 'Live "your place in line" page for people waiting in the queue, linked from a "you\'re in line" text when they join (the line itself and the "you\'re up" text already exist)', appears: /queueStatusPage|queue_status_token|sendQueueJoinedSMS/ },
   { feature: 'Log of which team member changed which booking', appears: /booking_changes|audit_log|change_log/ },
   { feature: 'Self-serve choice of AI languages (English only by default; Korean can be switched on for a shop by hand)', appears: /LanguagePicker|supported_languages.*select/ },
 ];
