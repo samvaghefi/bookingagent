@@ -286,7 +286,10 @@ async function handleConnectEvent(event, hooks = {}) {
   if (!business) return 'ignored: unknown account';
 
   if (event.type === 'account.updated') {
-    await saveStatus(business.id, { stripe_connect_status: statusFromAccount(obj) });
+    // Stripe doesn't send events in order, so read the account as it is now
+    // (an older "payouts not ready yet" event arriving last must not win)
+    const account = await stripeFor(business).accounts.retrieve(event.account);
+    await saveStatus(business.id, { stripe_connect_status: statusFromAccount(account) });
     return 'account updated';
   }
 

@@ -128,9 +128,12 @@ describe('handleConnectEvent', () => {
     expect(patches(db)).toHaveLength(0);
   });
 
-  test('account.updated saves the status', async () => {
+  test('account.updated saves the status from Stripe now, not from a stale event', async () => {
     const { payments, db } = load({ businesses: [{ ...SHOP, stripe_connect_status: 'pending' }] });
-    await payments.handleConnectEvent(ev('account.updated', { charges_enabled: true, payouts_enabled: true }));
+    STRIPE.accounts.retrieve = jest.fn().mockResolvedValue({ charges_enabled: true, payouts_enabled: true });
+    // an older event that arrives late, saying payouts weren't ready yet
+    await payments.handleConnectEvent(ev('account.updated', { charges_enabled: true, payouts_enabled: false, details_submitted: true }));
+    expect(STRIPE.accounts.retrieve).toHaveBeenCalledWith('acct_1');
     expect(db.updates.find(u => u.table === 'businesses').patch).toEqual({ stripe_connect_status: 'active' });
   });
 });
