@@ -201,3 +201,19 @@ describe('syncBookingPayment (customer back from Stripe)', () => {
     expect(patches(db)).toHaveLength(0);
   });
 });
+
+describe('createBookingCheckout', () => {
+  test('charges on the shop account, adds HST lines and asks Stripe to email a receipt', async () => {
+    const { payments } = load({});
+    STRIPE.checkout = { sessions: { create: jest.fn().mockResolvedValue({ id: 'cs_n', url: 'https://checkout.stripe.com/x' }) } };
+    process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret';
+    await payments.createBookingCheckout({ ...SHOP, province: 'ON' },
+      { id: 'bk1', customer_email: 'a@b.com', appointment_date: '2026-12-16', appointment_time: '10:00:00' },
+      { items: [{ name: 'Skin Fade', cents: 4000 }], taxes: [{ label: 'HST', rate: 0.13, cents: 520 }], tax: 520, total: 4520 });
+    const [params, opts] = STRIPE.checkout.sessions.create.mock.calls[0];
+    expect(opts).toEqual({ stripeAccount: 'acct_1' });
+    expect(params.payment_intent_data.receipt_email).toBe('a@b.com');
+    expect(params.payment_intent_data.application_fee_amount).toBeUndefined();
+    expect(params.line_items.map(l => [l.price_data.product_data.name, l.price_data.unit_amount])).toEqual([['Skin Fade', 4000], ['HST 13%', 520]]);
+  });
+});

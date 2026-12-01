@@ -177,6 +177,9 @@ async function createBookingCheckout(business, booking, priced) {
     ],
     customer_email: booking.customer_email || undefined,
     payment_intent_data: {
+      // Stripe always emails a receipt for live payments when receipt_email is set
+      // (whatever the shop's own email settings). Sandbox payments never get one.
+      receipt_email: booking.customer_email || undefined,
       description: `${business.name}: ${booking.appointment_date} ${String(booking.appointment_time).slice(0, 5)}`,
       metadata: { booking_id: booking.id, business_id: business.id },
     },
