@@ -29,6 +29,7 @@ const SHIPPED = [
   { feature: 'Multi-staff shops: each team member has their own schedule; callers can ask for a specific barber/stylist/technician or "anyone"', file: 'server/availabilityService.js', pattern: /function eligibleMembers/ },
   { feature: 'Per-service skills: set who does each service (by role or person); the AI and booking page only offer qualified people', file: 'server/availabilityService.js', pattern: /staff_roles|eligibleMembers/ },
   { feature: 'Several services in one visit, with lengths added up', file: 'server/serviceMenu.js', pattern: /splitServiceNames/ },
+  { feature: 'AI ends the call itself after saying goodbye, and hangs up on silent lines (no idle minutes)', file: 'server/vapiService.js', pattern: /type: 'endCall'/ },
   { feature: 'AI looks up service prices and lengths from the shop\'s menu', file: 'server/callTools.js', pattern: /lookupServiceReply/ },
   { feature: 'Online booking page (link for Google Maps and Instagram) using the same availability engine', file: 'server/bookingPageRoutes.js' },
   { feature: 'Walk-in line with a QR code check-in and "you\'re up next" texts', file: 'server/queueService.js', pattern: /notifyCustomer/ },
