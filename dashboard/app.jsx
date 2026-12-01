@@ -417,6 +417,19 @@ function DepositBadge({ status }) {
   return <span className={`badge ${s.tone ? 'badge--' + s.tone : ''}`}>{s.label}</span>;
 }
 
+function PaymentBadge({ booking: b }) {
+  const amt = b.payment_amount ? ' ' + fmtMoney(b.payment_amount / 100, 2) : '';
+  const map = {
+    paid:          { tone: 'green', label: `Paid online${amt}` },
+    pending:       { tone: 'amber', label: b.payment_required ? 'Awaiting payment' : 'Payment started' },
+    pay_in_person: { tone: '',      label: 'Pay at shop' },
+    refunded:      { tone: '',      label: `Refunded${amt}` },
+  };
+  const s = map[b.payment_status];
+  if (!s) return null;
+  return <span className={`badge ${s.tone ? 'badge--' + s.tone : ''}`}>{s.label}</span>;
+}
+
 // ── Sidebar & top bar ─────────────────────────────────────────────────────────
 const NAV = [
   { group: 'Your shop', items: [
@@ -969,6 +982,7 @@ const bookingNote = b => { const n = String(b.special_requests || '').trim(); re
 
 function BookingsTable({ bookings, showCustomer = true, compact = false, onClientClick, onDepositAction, onBookingChange, emptyTitle = 'No bookings yet', emptySub = 'Your AI receptionist is ready to take calls.' }) {
   const [noShow, setNoShow] = useState(null);
+  const [toRefund, setToRefund] = useState(null);
   const [busy, setBusy] = useState(false);
   const [toCancel, setToCancel] = useState(null);
   const [toAssign, setToAssign] = useState(null);
@@ -977,7 +991,8 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
   if (!bookings.length) return <EmptyState icon="phone" title={emptyTitle} sub={emptySub} />;
   const showActions = !!onBookingChange && bookings.some(b => !isWalkInRow(b));
 
-  const showDeposits = !compact && bookings.some(b => b.deposit_status && b.deposit_status !== 'none');
+  const hasMoney = b => (b.deposit_status && b.deposit_status !== 'none') || (b.payment_status && b.payment_status !== 'none');
+  const showDeposits = !compact && bookings.some(hasMoney);
 
   return (
     <div className="table-wrap table-wrap--bookings">
@@ -989,7 +1004,7 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
             <th>Service</th>
             <th>Team member</th>
             <th>Status</th>
-            {showDeposits && <th className="col-actions">Deposit</th>}
+            {showDeposits && <th className="col-actions">Payment</th>}
             {showActions && <th className="col-actions"><span className="sr-only">Actions</span></th>}
           </tr>
         </thead>
@@ -1024,6 +1039,10 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
               {showDeposits && (
                 <td className="col-actions">
                   <div className="row" style={{ justifyContent: 'flex-end' }}>
+                    <PaymentBadge booking={b} />
+                    {b.payment_status === 'paid' && onDepositAction && (
+                      <button className="btn btn--secondary btn--sm" onClick={() => setToRefund(b)}>Refund</button>
+                    )}
                     <DepositBadge status={b.deposit_status} />
                     {b.deposit_status === 'secured' && onDepositAction && (
                       <>
@@ -1060,6 +1079,7 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
             {bookingNote(b) && <div className="booking-card-meta">Note: {bookingNote(b)}</div>}
             <div className="booking-card-foot">
               <BookedBy booking={b} />
+              {showDeposits && <PaymentBadge booking={b} />}
               {showDeposits && <DepositBadge status={b.deposit_status} />}
               {showActions && <span className="booking-card-actions"><BookingActions booking={b} onChange={onBookingChange} onCancelClick={setToCancel} onAssignClick={setToAssign} onEditClick={setToEdit} /></span>}
             </div>
@@ -1069,6 +1089,22 @@ function BookingsTable({ bookings, showCustomer = true, compact = false, onClien
       {toCancel && <CancelBookingDialog booking={toCancel} onClose={() => setToCancel(null)} onCancelled={onBookingChange} />}
       {toAssign && <AssignMemberDialog booking={toAssign} onClose={() => setToAssign(null)} onAssigned={onBookingChange} />}
       {toEdit && <EditBookingDialog booking={toEdit} onClose={() => setToEdit(null)} onSaved={onBookingChange} />}
+      {toRefund && (
+        <ConfirmDialog
+          title="Refund this payment?"
+          confirmLabel={`Refund ${toRefund.payment_amount ? fmtMoney(toRefund.payment_amount / 100, 2) : 'payment'}`}
+          busy={busy}
+          onCancel={() => setToRefund(null)}
+          onConfirm={async () => {
+            setBusy(true);
+            await onDepositAction(toRefund.id, 'refund');
+            setBusy(false);
+            setToRefund(null);
+          }}
+        >
+          {toRefund.customer_name || 'The customer'} gets the full amount back on their card in 5 to 10 business days. Stripe keeps its processing fee. The booking itself isn't cancelled.
+        </ConfirmDialog>
+      )}
       {noShow && (
         <ConfirmDialog
           title="Charge the no-show deposit?"
@@ -1394,11 +1430,11 @@ function AddBookingDialog({ business, onClose, onSaved }) {
 function useDepositAction(setBookings) {
   const toast = useToast();
   return useCallback(async (bookingId, action) => {
-    const endpoint = action === 'no-show' ? 'no-show' : 'waive-deposit';
+    const endpoint = { 'no-show': 'no-show', refund: 'refund' }[action] || 'waive-deposit';
     try {
       const data = await api(`/api/bookings/${bookingId}/${endpoint}`, { method: 'POST' });
       setBookings(bs => bs.map(b => b.id === bookingId ? data.booking : b));
-      toast(action === 'no-show' ? 'Deposit charged' : 'Deposit waived');
+      toast({ 'no-show': 'Deposit charged', refund: 'Payment refunded' }[action] || 'Deposit waived');
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -2191,7 +2227,7 @@ const SETTINGS_TABS = [
   { id: 'services', label: 'Services' },
   { id: 'team',     label: 'Team' },
   { id: 'booking',  label: 'Booking page' },
-  { id: 'deposits', label: 'Deposits' },
+  { id: 'payments', label: 'Payments', when: b => b.payments_available },
   { id: 'walkins',  label: 'Walk-ins' },
   { id: 'account',  label: 'Account' },
 ];
@@ -2201,7 +2237,9 @@ function SettingsPage({ tab, go, onBusinessUpdated }) {
   const [services, setServices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const current = SETTINGS_TABS.some(t => t.id === tab) ? tab : 'business';
+  const tabs = SETTINGS_TABS.filter(t => !t.when || (business && t.when(business)));
+  const wanted = tab === 'deposits' ? 'payments' : tab;
+  const current = tabs.some(t => t.id === wanted) ? wanted : 'business';
 
   useEffect(() => {
     Promise.all([api('/api/business'), api('/api/services')])
@@ -2221,7 +2259,7 @@ function SettingsPage({ tab, go, onBusinessUpdated }) {
   return (
     <div className="page-content page-narrow">
       <nav className="tabs" role="tablist" aria-label="Settings sections">
-        {SETTINGS_TABS.map(t => (
+        {tabs.map(t => (
           <button key={t.id} role="tab" aria-selected={current === t.id} className={`tab ${current === t.id ? 'active' : ''}`}
             onClick={() => go('settings', t.id)}>
             {t.label}
@@ -2237,7 +2275,7 @@ function SettingsPage({ tab, go, onBusinessUpdated }) {
           {current === 'services' && <ServicesSettings services={services} setServices={setServices} team={normalizeTeam(business.team_members || business.barbers)} />}
           {current === 'team'     && <TeamSettings business={business} onSaved={patchBusiness} go={go} />}
           {current === 'booking'  && <BookingPageSettings business={business} onSaved={patchBusiness} go={go} />}
-          {current === 'deposits' && <DepositSettings business={business} onSaved={patchBusiness} />}
+          {current === 'payments' && <PaymentsSettings business={business} onSaved={patchBusiness} />}
           {current === 'walkins'  && <WalkInSettings business={business} onSaved={patchBusiness} />}
           {current === 'account'  && <AccountSettings business={business} onSaved={patchBusiness} go={go} />}
         </div>
@@ -3358,7 +3396,122 @@ function BookingPageSettings({ business, onSaved, go }) {
   );
 }
 
-function DepositSettings({ business, onSaved }) {
+// Settings → Payments (only shops with payments_mode set). Money goes to the shop's own
+// Stripe account (Stripe Connect, direct charges): Stripe takes its fee and pays the bank.
+function PaymentsSettings({ business, onSaved }) {
+  const toast = useToast();
+  const [info, setInfo] = useState(null);
+  const [error, setError] = useState('');
+  const [opening, setOpening] = useState(false);
+
+  const load = useCallback(() => {
+    setError('');
+    return api('/api/payments/status')
+      .then(d => {
+        setInfo(d);
+        const ready = d.status === 'active';
+        onSaved({ payments_ready: ready, deposits_active: ready && !!business.deposit_enabled, stripe_connect_status: d.status });
+      })
+      .catch(err => setError(err.message));
+  }, []);
+
+  useEffect(() => {
+    // Back from Stripe's setup pages: ?stripe=return (finished or saved) / refresh (link expired)
+    const q = new URLSearchParams(window.location.search);
+    const back = q.get('stripe');
+    if (back) {
+      q.delete('stripe');
+      const rest = q.toString();
+      window.history.replaceState(null, '', window.location.pathname + (rest ? '?' + rest : '') + window.location.hash);
+    }
+    load().then(() => { if (back === 'refresh') openStripe('connect'); });
+  }, [load]);
+
+  async function openStripe(kind) {
+    setOpening(true);
+    try {
+      const d = await api(kind === 'connect' ? '/api/payments/connect' : '/api/payments/stripe-dashboard', { method: 'POST' });
+      if (kind === 'connect') window.location.href = d.url;
+      else { window.open(d.url, '_blank', 'noopener'); setOpening(false); }
+    } catch (err) {
+      toast(err.message, 'error');
+      setOpening(false);
+    }
+  }
+
+  if (error) return <Notice type="error">{error}</Notice>;
+  if (!info) return <Spinner />;
+  const ready = info.status === 'active';
+  const statusText = {
+    null: 'Not set up yet',
+    pending: 'Setup not finished',
+    review: 'Stripe is checking your details',
+    active: 'Ready to take payments',
+  }[info.status ?? 'null'];
+
+  return (
+    <>
+      {info.test_mode && <Notice type="info">Test mode: payments use Stripe's sandbox, so no real money moves. Pay with card 4242 4242 4242 4242, any future date and any CVC.</Notice>}
+      <Card title="Stripe account" badge={<span className={`badge ${ready ? 'badge--green' : 'badge--amber'}`}>{statusText}</span>}
+        description="Customers' payments go straight to your bank account through Stripe. Stripe takes its fee (about 2.9% + 30¢ per card payment) before paying you; Bimbly never holds your money.">
+        <div className="stack">
+          {!ready && (
+            <p className="muted">{info.status
+              ? (info.status === 'review' ? "You've sent your details. Stripe usually checks them within a day or two; this page updates when they're done." : 'Finish the Stripe form to start taking payments. It takes about 5 minutes.')
+              : "Stripe asks for your business details, ID and the bank account you want paid into. It takes about 5 minutes."}</p>
+          )}
+          <div className="row">
+            {!ready && <button className="btn btn--primary" disabled={opening} onClick={() => openStripe('connect')}>{info.status ? 'Continue Stripe setup' : 'Set up payments with Stripe'}</button>}
+            {info.status && info.status !== 'pending' && <button className="btn btn--secondary" disabled={opening} onClick={() => openStripe('dashboard')}>Open Stripe (payouts and payments)</button>}
+            {info.status && <button className="btn btn--ghost" onClick={load}>Refresh</button>}
+          </div>
+        </div>
+      </Card>
+      <OnlinePaymentSettings business={business} ready={ready} onSaved={onSaved} />
+      <DepositSettings business={business} ready={ready} onSaved={onSaved} />
+    </>
+  );
+}
+
+function OnlinePaymentSettings({ business, ready, onSaved }) {
+  const [mode, setMode] = useState(business.online_payment || 'off');
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useStatus();
+  const [dirty, markSaved] = useDirty(mode);
+  const save = async () => {
+    setSaving(true); setStatus(null);
+    try {
+      await api('/api/business', { method: 'PUT', body: JSON.stringify({ online_payment: mode }) });
+      markSaved(mode);
+      onSaved({ online_payment: mode });
+      setStatus('success', 'Saved');
+    } catch (err) {
+      setStatus('error', err.message);
+    } finally { setSaving(false); }
+  };
+  const opts = [
+    ['off', 'Pay at the shop only', 'Customers pay in person, as now.'],
+    ['optional', 'Let customers choose', 'The booking page offers "Pay now" or "Pay at the shop".'],
+    ['required', 'Pay online to book', "Customers pay when they book. If they don't pay within 30 minutes, the time is released."],
+  ];
+  return (
+    <Card title="Online payments on your booking page" description="Customers pay the prices on your service menu. Services with no price are always paid at the shop. Bookings by phone are paid at the shop."
+      footer={<SaveFooter saving={saving} status={status} dirty={dirty} onSave={save} />}>
+      <fieldset className="stack" style={{ gap: 8 }} disabled={!ready}>
+        <legend className="sr-only">How customers pay</legend>
+        {opts.map(([v, t, d]) => (
+          <label key={v} className="radio-row">
+            <input type="radio" name="online-pay" value={v} checked={mode === v} onChange={() => setMode(v)} />
+            <span><strong>{t}</strong><span className="muted"> {d}</span></span>
+          </label>
+        ))}
+        {!ready && <p className="muted">Set up your Stripe account first.</p>}
+      </fieldset>
+    </Card>
+  );
+}
+
+function DepositSettings({ business, ready = true, onSaved }) {
   const [form, setForm] = useState({
     enabled: !!business.deposit_enabled,
     amount: business.deposit_amount != null ? String(business.deposit_amount / 100) : '25',
@@ -3386,8 +3539,9 @@ function DepositSettings({ business, onSaved }) {
     <Card title="No-show deposits" description="Hold a card deposit when someone books. If they don't show, you can charge it from the Bookings page."
       footer={<SaveFooter saving={saving} status={status} dirty={dirty} onSave={save} />}>
       <div className="stack">
-        <SwitchRow id="deposit-on" title="Require a deposit to book" description="Customers get a secure link by text to hold their spot."
-          checked={form.enabled} onChange={v => setForm(f => ({ ...f, enabled: v }))} />
+        {!ready && <p className="muted">Deposits are charged to the customer's card and paid into your bank through Stripe, so set up your Stripe account first.</p>}
+        <SwitchRow id="deposit-on" title="Require a deposit to book" description="Customers get a secure link by text to hold their spot. Customers who pay online in full don't need one."
+          checked={form.enabled && ready} disabled={!ready} onChange={v => setForm(f => ({ ...f, enabled: v }))} />
         {form.enabled && (
           <Field label="Deposit amount" htmlFor="deposit-amt" hint="Charged only if the customer doesn't show up.">
             <div className="input-group" style={{ maxWidth: 200 }}>

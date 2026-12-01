@@ -29,6 +29,8 @@ const SERVICES = [
   { id: 'svc-2', name: 'Beard Trim',    price: 20, duration_minutes: 20, description: null },
 ];
 
+const CONNECTED = { payments_mode: 'test', stripe_connect_account_id: 'acct_1', stripe_connect_status: 'active' };
+
 const BOOKING_RECORD = {
   id: 'booking-1', business_id: 'biz-123',
   customer_name: 'John Smith', appointment_date: '2026-03-24', appointment_time: '10:00:00',
@@ -357,8 +359,14 @@ describe('POST /api/book/:businessId', () => {
     });
   });
 
-  test('deposit_required: true and deposit_url set when deposit_enabled is true', () => {
-    return request(bookingApp({ deposit_enabled: true })).post('/api/book/biz-123').send(VALID_BODY).then(res => {
+  test('no deposit when deposits are on but the shop has no Stripe account (never on Bimbly\'s account)', () => {
+    return request(bookingApp({ deposit_enabled: true, deposit_amount: 2000 })).post('/api/book/biz-123').send(VALID_BODY).then(res => {
+      expect(res.body.deposit_required).toBe(false);
+    });
+  });
+
+  test('deposit_required: true and deposit_url set when deposits are on and Stripe is connected', () => {
+    return request(bookingApp({ deposit_enabled: true, deposit_amount: 2000, ...CONNECTED })).post('/api/book/biz-123').send(VALID_BODY).then(res => {
       expect(res.body.deposit_required).toBe(true);
       expect(res.body.deposit_url).toBeDefined();
     });
@@ -403,5 +411,93 @@ describe('GET /legal/:page (booking page terms, privacy, cookies)', () => {
   test('booking page links to all three', () => {
     const html = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'public', 'book', 'index.html'), 'utf8');
     ['/legal/terms', '/legal/privacy', '/legal/cookies'].forEach(href => expect(html).toContain(`href="${href}"`));
+  });
+});
+
+describe('Online payments on the booking page', () => {
+  function payApp(bizOverride, { checkoutFails = false } = {}) {
+    const biz = { ...BUSINESS, ...CONNECTED, ...bizOverride };
+    const inserted = [];
+    const supabase = {
+      from: (table) => {
+        if (table === 'businesses') return chain({ data: biz, error: null });
+        if (table === 'services') return chain({ data: SERVICES, error: null });
+        if (table === 'bookings') {
+          return {
+            ...chain({ data: [], error: null }),
+            insert: (rec) => { inserted.push(rec); return { select: () => ({ single: () => Promise.resolve({ data: { ...BOOKING_RECORD, ...rec }, error: null }) }) }; },
+            update: () => ({ eq: () => Promise.resolve({ error: null }) }),
+          };
+        }
+        return chain({ data: null, error: null });
+      },
+    };
+    const app = buildApp(supabase);
+    const payments = require('../../server/paymentsService');
+    payments.createBookingCheckout = jest.fn(checkoutFails
+      ? () => Promise.reject(new Error('stripe down'))
+      : () => Promise.resolve('https://checkout.stripe.com/c/pay/cs_test_1'));
+    payments.priceServices = jest.fn().mockResolvedValue({ items: [{ name: "Men's Haircut", cents: 3500 }], total: 3500 });
+    const notifications = require('../../server/notificationService');
+    return { app, inserted, payments, notifications };
+  }
+
+  test('info tells the page whether paying online is offered', async () => {
+    const { app } = payApp({ online_payment: 'optional' });
+    const res = await request(app).get('/api/book/biz-123/info');
+    expect(res.body.business.online_payment).toBe('optional');
+  });
+
+  test('info: off when Stripe is not ready, whatever the setting', async () => {
+    const { app } = payApp({ online_payment: 'required', stripe_connect_status: 'pending' });
+    const res = await request(app).get('/api/book/biz-123/info');
+    expect(res.body.business.online_payment).toBe('off');
+  });
+
+  test('required: sends the customer to Stripe and holds off the confirmation text', async () => {
+    const { app, inserted, notifications } = payApp({ online_payment: 'required', deposit_enabled: true, deposit_amount: 2000 });
+    const res = await request(app).post('/api/book/biz-123').send(VALID_BODY);
+    expect(res.status).toBe(200);
+    expect(res.body.payment_url).toMatch(/checkout\.stripe\.com/);
+    expect(res.body.deposit_required).toBeUndefined();
+    expect(inserted[0]).toMatchObject({ payment_status: 'pending', payment_required: true, payment_amount: 3500, deposit_status: 'none' });
+    await new Promise(r => setImmediate(r));
+    expect(notifications.sendCustomerSMS).not.toHaveBeenCalled();
+  });
+
+  test('optional + pay at the shop: booked straight away, no Stripe', async () => {
+    const { app, inserted, payments, notifications } = payApp({ online_payment: 'optional' });
+    const res = await request(app).post('/api/book/biz-123').send({ ...VALID_BODY, payOnline: false });
+    expect(res.body.payment_url).toBeUndefined();
+    expect(inserted[0]).toMatchObject({ payment_status: 'pay_in_person', payment_required: false });
+    expect(payments.createBookingCheckout).not.toHaveBeenCalled();
+    await new Promise(r => setImmediate(r));
+    expect(notifications.sendCustomerSMS).toHaveBeenCalled();
+  });
+
+  test('optional + pay now: Stripe link, booking already confirmed', async () => {
+    const { app, inserted } = payApp({ online_payment: 'optional' });
+    const res = await request(app).post('/api/book/biz-123').send({ ...VALID_BODY, payOnline: true });
+    expect(res.body.payment_url).toBeDefined();
+    expect(inserted[0]).toMatchObject({ payment_status: 'pending', payment_required: false });
+  });
+
+  test('required but Stripe fails: booking is not kept', async () => {
+    const { app } = payApp({ online_payment: 'required' }, { checkoutFails: true });
+    const res = await request(app).post('/api/book/biz-123').send(VALID_BODY);
+    expect(res.status).toBe(502);
+  });
+
+  test('optional but Stripe fails: still booked, pay at the shop', async () => {
+    const { app } = payApp({ online_payment: 'optional' }, { checkoutFails: true });
+    const res = await request(app).post('/api/book/biz-123').send({ ...VALID_BODY, payOnline: true });
+    expect(res.status).toBe(200);
+    expect(res.body.payment_failed).toBe(true);
+  });
+
+  test('pay page refuses a bad link', async () => {
+    const { app } = payApp({});
+    const res = await request(app).get('/pay/not-a-token');
+    expect(res.status).toBe(400);
   });
 });

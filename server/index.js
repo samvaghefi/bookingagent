@@ -28,7 +28,7 @@ const stripe = require('stripe')(
     : process.env.STRIPE_SECRET_KEY
 );
 const { createCheckoutSession, planForPriceId } = require('./billingService');
-const { handleDepositCheckoutComplete } = require('./depositService');
+const payments = require('./paymentsService');
 const { createBusiness } = require('./signupService');
 const { validateSignup } = require('./signupValidation');
 const bcrypt = require('bcryptjs');
@@ -198,13 +198,9 @@ app.post('/billing/webhook', express.raw({ type: 'application/json' }), async (r
   try {
     if (event.type === 'checkout.session.completed') {
       const session = event.data.object;
-      if (session.metadata?.booking_id) {
-        // deposit flow — booking_id present, business_id absent
-        await handleDepositCheckoutComplete(session);
-      } else {
-        // billing flow — business_id present, booking_id absent
-        await handleCheckoutCompleted(session);
-      }
+      // Deposits and booking payments happen on the shops' own Stripe accounts and
+      // arrive at /billing/connect-webhook; anything with a booking_id here is ignored
+      if (!session.metadata?.booking_id) await handleCheckoutCompleted(session);
     }
 
     else if (event.type === 'customer.subscription.deleted') {
@@ -261,13 +257,30 @@ app.post('/billing/webhook', express.raw({ type: 'application/json' }), async (r
   res.json({ received: true });
 });
 
+// ── Stripe Connect webhook: events from the shops' own Stripe accounts ───────
+// (Stripe Dashboard → Webhooks → endpoint "Events on connected accounts".)
+app.post('/billing/connect-webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  let event;
+  try {
+    event = payments.constructConnectEvent(req.body, req.headers['stripe-signature']);
+  } catch (err) {
+    console.error('❌ Stripe Connect webhook signature error:', err.message);
+    return res.status(400).send(`Webhook Error: ${err.message}`);
+  }
+  try {
+    const result = await payments.handleConnectEvent(event, {
+      onPaid: (business, booking) => require('./bookingPageRoutes').notifyBooking(business, booking),
+    });
+    console.log(`🔔 Stripe Connect ${event.type} (${event.account}): ${result}`);
+  } catch (err) {
+    console.error('❌ Stripe Connect webhook handler error:', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+  res.json({ received: true });
+});
+
 // ── Deposit routes (public, no auth) ─────────────────────────────────────────
 const jwt = require('jsonwebtoken');
-const depositStripe = require('stripe')(
-  process.env.TEST_MODE === 'true'
-    ? process.env.STRIPE_TEST_SECRET_KEY
-    : process.env.STRIPE_SECRET_KEY
-);
 
 app.get('/deposit/success', (req, res) => {
   res.status(200).send(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Deposit Confirmed</title><style>body{font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#f9fafb}div{text-align:center;max-width:400px;padding:2rem}</style></head><body><div><h2>✅ You're all set!</h2><p>Your spot is secured! We look forward to seeing you.</p></div></body></html>`);
@@ -291,26 +304,14 @@ app.get('/deposit/:token', async (req, res) => {
     const { data: business } = await supabase.from('businesses').select('*').eq('id', booking.business_id).single();
     if (!business) return res.status(404).send('Business not found.');
 
-    let customerId = booking.stripe_customer_id;
-    if (!customerId) {
-      const customer = await depositStripe.customers.create({
-        name: booking.customer_name,
-        phone: booking.customer_phone,
-        metadata: { booking_id: booking.id },
-      });
-      customerId = customer.id;
-      await supabase.from('bookings').update({ stripe_customer_id: customerId }).eq('id', booking.id);
+    // Deposits are saved on the shop's own Stripe account (Connect); never on Bimbly's
+    if (!payments.depositsActive(business)) {
+      return res.status(200).send(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>No Deposit Needed</title><style>body{font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#f9fafb}div{text-align:center;max-width:400px;padding:2rem}</style></head><body><div><h2>No deposit needed</h2><p>Your booking stands. No card is needed to hold it.</p></div></body></html>`);
     }
-
-    const checkoutSession = await depositStripe.checkout.sessions.create({
-      mode: 'setup',
-      customer: customerId,
-      metadata: { booking_id: booking.id },
-      success_url: require('./appUrl').customerUrl('/deposit/success'),
-      cancel_url: require('./appUrl').customerUrl('/deposit/cancel'),
-    });
-
-    res.redirect(checkoutSession.url);
+    if (booking.deposit_status !== 'pending') {
+      return res.redirect(require('./appUrl').customerUrl('/deposit/success'));
+    }
+    res.redirect(await payments.createDepositCheckout(business, booking));
   } catch (err) {
     console.error('GET /deposit/:token error:', err.message);
     res.status(500).send('Something went wrong. Please try again or contact us.');
@@ -502,7 +503,7 @@ app.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => {
       if (slot.durationMinutes) bookingData.durationMinutes = slot.durationMinutes;
       if (slot.teamMember) bookingData.preferredBarber = slot.teamMember;
 
-      const depositStatus = business.deposit_enabled ? 'pending' : 'none';
+      const depositStatus = payments.depositsActive(business) ? 'pending' : 'none';
       const savedBooking = await saveBooking(business, bookingData, callId, depositStatus);
 
       // Send notifications (non-blocking)
@@ -563,7 +564,7 @@ app.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => {
         return res.status(200).json({ success: false, message: 'Incomplete booking data' });
       }
 
-      const depositStatus = business.deposit_enabled ? 'pending' : 'none';
+      const depositStatus = payments.depositsActive(business) ? 'pending' : 'none';
       const savedBooking = await saveBooking(business, bookingData, callId, depositStatus);
 
       try {

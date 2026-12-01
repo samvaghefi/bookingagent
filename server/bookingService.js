@@ -2,6 +2,7 @@ const { ensureClient } = require('./clientService');
 const { splitServiceNames } = require('./serviceMenu');
 const { createClient } = require('@supabase/supabase-js');
 const depositService = require('./depositService');
+const { depositsActive } = require('./paymentsService');
 const { customerUrl } = require('./appUrl');
 const notificationService = require('./notificationService');
 
@@ -284,7 +285,7 @@ async function saveBooking(business, bookingData, vapiCallId, depositStatus = 'n
       console.log('Booking saved successfully:', retry.data.id);
       // Upsert client record — non-blocking (failure only logs a warning)
       await upsertClient(business, bookingData);
-      if (business.deposit_enabled) {
+      if (depositsActive(business)) {
         const token = depositService.createDepositToken(retry.data);
         const depositUrl = customerUrl(`/deposit/${token}`);
         await notificationService.sendDepositSMS(
@@ -305,7 +306,7 @@ async function saveBooking(business, bookingData, vapiCallId, depositStatus = 'n
   console.log('Booking saved successfully:', data.id);
   // Upsert client record — non-blocking (failure only logs a warning)
   await upsertClient(business, bookingData);
-  if (business.deposit_enabled) {
+  if (depositsActive(business)) {
     const token = depositService.createDepositToken(data);
     const depositUrl = customerUrl(`/deposit/${token}`);
     await notificationService.sendDepositSMS(

@@ -233,7 +233,7 @@ function buildSystemPrompt(business, { services = [], businessHours = null } = {
 
   // Build deposit policy text (replaces {{depositPolicy}} placeholder)
   let depositPolicyText = '';
-  if (business.deposit_enabled) {
+  if (require('./paymentsService').depositsActive(business)) {
     const amountDollars = business.deposit_amount != null
       ? (business.deposit_amount / 100).toFixed(0)
       : '25';

@@ -9,6 +9,8 @@ const availability = require('./availabilityService');
 const { sendCustomerSMS, sendOwnerEmail }  = require('./notificationService');
 const { maybeScheduleReminder }            = require('./reminderService');
 const { createDepositToken }               = require('./depositService');
+const payments                             = require('./paymentsService');
+const { escapeHtml }                       = require('./security');
 const { ensureClient }                     = require('./clientService'); // already exists at server/depositService.js
 
 const router   = express.Router();
@@ -52,7 +54,7 @@ router.get('/api/book/:businessId/info', async (req, res) => {
   try {
     const { data: business, error } = await supabase
       .from('businesses')
-      .select('id, name, address, business_hours, barbers, team_members, timezone, business_type, logo_url, deposit_enabled')
+      .select('id, name, address, business_hours, barbers, team_members, timezone, business_type, logo_url, deposit_enabled, deposit_amount, payments_mode, stripe_connect_account_id, stripe_connect_status, online_payment')
       .eq('id', req.params.businessId)
       .eq('is_active', true)
       .single();
@@ -84,7 +86,9 @@ router.get('/api/book/:businessId/info', async (req, res) => {
         barbers:         teamMembers,
         team_members:    teamMembers,
         logo_url:        business.logo_url || null,
-        deposit_enabled: business.deposit_enabled || false,
+        deposit_enabled: payments.depositsActive(business),
+        deposit_amount:  payments.depositsActive(business) ? business.deposit_amount : null,
+        online_payment:  payments.onlinePaymentMode(business),
       },
       services: sorted,
       // Grouped for display: categories → sub-categories → services (ids only; details are in services)
@@ -147,7 +151,7 @@ router.post('/api/book/:businessId', async (req, res) => {
   const {
     customerName, customerPhone, customerEmail,
     service, appointmentDate, appointmentTime,
-    preferredBarber, specialRequests, duration_minutes,
+    preferredBarber, specialRequests, duration_minutes, payOnline,
   } = req.body;
 
   if (!customerName || !customerPhone || !service || !appointmentDate || !appointmentTime) {
@@ -211,8 +215,20 @@ router.post('/api/book/:businessId', async (req, res) => {
       duration_minutes: duration_minutes || 60,
       source:           'online',
       status:           'confirmed',
-      deposit_status:   business.deposit_enabled ? 'pending' : 'none',
     };
+
+    // Online payment: 'required' always, 'optional' when the customer picked "Pay now".
+    // The price comes from the shop's menu; a service with no price → pay at the shop.
+    const payMode = payments.onlinePaymentMode(business);
+    const priced = (payMode === 'required' || (payMode === 'optional' && payOnline === true))
+      ? await payments.priceServices(business.id, record.service_ids || [])
+      : null;
+    record.payment_status   = priced ? 'pending' : (payMode === 'off' ? 'none' : 'pay_in_person');
+    record.payment_required = !!priced && payMode === 'required';
+    record.payment_amount   = priced ? priced.total : null;
+    // A card hold for no-shows only when they aren't paying in full now
+    const wantsDeposit = payments.depositsActive(business) && !priced;
+    record.deposit_status = wantsDeposit ? 'pending' : 'none';
 
     const { data: booking, error: insertErr } = await supabase
       .from('bookings')
@@ -225,22 +241,25 @@ router.post('/api/book/:businessId', async (req, res) => {
     // Add the customer to the shop's client list (never blocks the booking)
     await ensureClient(business.id, { name: booking.customer_name, phone: booking.customer_phone });
 
-    // Notifications — non-blocking
-    (async () => {
-      try {
-        await sendCustomerSMS(business, booking);
-        await sendOwnerEmail(business, booking);
-        await createCalendarEvent(business, booking);
-        await maybeScheduleReminder(business, booking);
-        await supabase.from('bookings')
-          .update({ sms_sent: true, email_sent: true })
-          .eq('id', booking.id);
-      } catch (e) {
-        console.error('⚠️  Online booking notification error:', e.message);
-      }
-    })();
+    // A booking that must be paid first is confirmed (texts, calendar) once Stripe says it's paid
+    if (!record.payment_required) notifyBooking(business, booking);
 
-    if (business.deposit_enabled) {
+    if (priced) {
+      try {
+        const paymentUrl = await payments.createBookingCheckout(business, booking, priced);
+        return res.json({ success: true, bookingId: booking.id, payment_required: true, payment_url: paymentUrl });
+      } catch (payErr) {
+        console.error('⚠️  Could not start online payment:', payErr.message);
+        if (record.payment_required) {
+          await supabase.from('bookings').update({ status: 'cancelled', cancelled_at: new Date().toISOString(), payment_status: 'none' }).eq('id', booking.id);
+          return res.status(502).json({ error: 'Online payment is not working right now, so the booking was not made. Please try again or call the shop.' });
+        }
+        await supabase.from('bookings').update({ payment_status: 'pay_in_person' }).eq('id', booking.id);
+        return res.json({ success: true, bookingId: booking.id, payment_required: false, payment_failed: true });
+      }
+    }
+
+    if (wantsDeposit) {
       const token = createDepositToken(booking);
       return res.json({
         success: true,
@@ -257,4 +276,90 @@ router.post('/api/book/:businessId', async (req, res) => {
   }
 });
 
+// Confirmation text, owner email, calendar event, reminder (never throws, never blocks)
+function notifyBooking(business, booking) {
+  (async () => {
+    try {
+      await sendCustomerSMS(business, booking);
+      await sendOwnerEmail(business, booking);
+      await createCalendarEvent(business, booking);
+      await maybeScheduleReminder(business, booking);
+      await supabase.from('bookings')
+        .update({ sms_sent: true, email_sent: true })
+        .eq('id', booking.id);
+    } catch (e) {
+      console.error('⚠️  Online booking notification error:', e.message);
+    }
+  })();
+}
+
+// ── Pay-online pages ──────────────────────────────────────────────────────────
+function payPage(title, body, link) {
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title>`
+    + '<style>body{font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc;color:#111827;padding:16px;box-sizing:border-box}'
+    + 'div{background:#fff;border-radius:16px;box-shadow:0 1px 4px rgba(0,0,0,.08);text-align:center;max-width:420px;padding:32px 28px}h2{margin:0 0 10px}p{color:#374151;line-height:1.5}'
+    + 'a.btn{display:inline-block;margin-top:14px;background:#534AB7;color:#fff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px}</style></head>'
+    + `<body><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(body)}</p>${link ? `<a class="btn" href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a>` : ''}</div></body></html>`;
+}
+
+async function bookingAndShop(bookingId) {
+  const { data: booking } = await supabase.from('bookings').select('*').eq('id', bookingId).maybeSingle();
+  if (!booking) return {};
+  const { data: business } = await supabase.from('businesses').select('*').eq('id', booking.business_id).maybeSingle();
+  return { booking, business };
+}
+
+function bookAgainLink(business) {
+  const { bookingPageUrl } = require('./appUrl');
+  return business && business.booking_slug ? { href: bookingPageUrl(business.booking_slug), label: 'Book again' } : null;
+}
+
+// After Stripe: the webhook may land a moment later, so "processing" is normal
+router.get('/pay/done', async (req, res) => {
+  let bookingId;
+  try { bookingId = payments.readPayToken(String(req.query.t || '')); } catch {
+    return res.status(400).send(payPage('Link expired', 'Check your text messages for your booking confirmation.'));
+  }
+  const { booking, business } = await bookingAndShop(bookingId);
+  if (!booking) return res.status(404).send(payPage('Booking not found', 'Please contact the shop.'));
+  const when = `${booking.appointment_date} at ${String(booking.appointment_time).slice(0, 5)}`;
+  if (booking.payment_status === 'paid') {
+    return res.send(payPage("You're booked and paid", `Thanks! Your appointment at ${business.name} on ${when} is confirmed. You'll get a confirmation text shortly.`));
+  }
+  res.send(payPage('Payment received', `Your payment is being confirmed. You'll get a text from ${business.name} about your appointment on ${when} in a moment.`));
+});
+
+// Resume or retry paying for a booking (Stripe's "back" link, or a second try)
+router.get('/pay/:token', async (req, res) => {
+  let bookingId;
+  try { bookingId = payments.readPayToken(req.params.token); } catch {
+    return res.status(400).send(payPage('Link expired', 'This payment link has expired. If you still want the appointment, please book again.'));
+  }
+  try {
+    const { booking, business } = await bookingAndShop(bookingId);
+    if (!booking || !business) return res.status(404).send(payPage('Booking not found', 'Please contact the shop.'));
+    if (booking.payment_status === 'paid') return res.redirect(303, `/pay/done?t=${encodeURIComponent(req.params.token)}`);
+    if (booking.status === 'cancelled') {
+      return res.send(payPage('Booking not held', 'The time was released because payment was not completed. Please book again.', bookAgainLink(business)));
+    }
+    if (booking.payment_status !== 'pending' || !payments.connectReady(business)) {
+      return res.send(payPage("You're booked", `Your appointment at ${business.name} is booked. You can pay at the shop.`));
+    }
+    const priced = await payments.priceServices(business.id, (booking.service_ids && booking.service_ids.length) ? booking.service_ids : []);
+    if (!priced) return res.send(payPage("You're booked", `Your appointment at ${business.name} is booked. You can pay at the shop.`));
+    const url = await payments.createBookingCheckout(business, booking, priced);
+    if (req.query.cancelled) {
+      const note = booking.payment_required
+        ? `Your time is held for ${payments.PAY_WINDOW_MIN} minutes. Pay now to confirm it.`
+        : "You're still booked and can pay at the shop, or pay online now.";
+      return res.send(payPage('Payment not finished', note, { href: url, label: 'Pay now' }));
+    }
+    res.redirect(303, url);
+  } catch (err) {
+    console.error('GET /pay/:token error:', err.message);
+    res.status(500).send(payPage('Something went wrong', 'Please try again in a moment or contact the shop.'));
+  }
+});
+
 module.exports = router;
+module.exports.notifyBooking = notifyBooking;

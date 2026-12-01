@@ -2,7 +2,7 @@ const express = require('express');
 const { createClient } = require('@supabase/supabase-js');
 const authMiddleware = require('./authMiddleware');
 const { cancelSubscription, changeSubscriptionPlan, PLANS } = require('./billingService');
-const depositService = require('./depositService');
+const payments = require('./paymentsService');
 const { customerUrl, bookingPagePrefix, RESERVED } = require('./appUrl');
 const QRCode = require('qrcode');
 const queueService = require('./queueService');
@@ -52,6 +52,7 @@ router.get('/api/business', async (req, res) => {
         'stripe_subscription_id', 'is_active', 'created_at', 'call_recording_enabled', 'supported_languages',
         'twilio_phone', 'timezone', 'barbers', 'team_members', 'plan',
         'deposit_enabled', 'deposit_amount',
+        'payments_mode', 'stripe_connect_account_id', 'stripe_connect_status', 'online_payment',
         'queue_enabled', 'queue_notify_timeout',
         'booking_slug', 'logo_url'
       ].join(', '))
@@ -61,9 +62,16 @@ router.get('/api/business', async (req, res) => {
     if (error) throw error;
     // Normalise team_members: merge from barbers if team_members is empty, add role field if missing
     const teamMembers = normalizeTeamMembers(business.team_members || business.barbers);
-    const out = { ...business, team_members: teamMembers, barbers: teamMembers, account_locked: isLockedAccount(business.email), booking_link_prefix: bookingPagePrefix() };
+    const payInfo = {
+      payments_available: payments.paymentsAvailable(business),
+      payments_ready: payments.connectReady(business),
+      deposits_active: payments.depositsActive(business),
+    };
+    delete business.stripe_connect_account_id;
+    const out = { ...business, ...payInfo, team_members: teamMembers, barbers: teamMembers, account_locked: isLockedAccount(business.email), booking_link_prefix: bookingPagePrefix() };
     if (req.staff) {
-      ['email', 'billing_email', 'stripe_customer_id', 'stripe_subscription_id', 'subscription_status', 'trial_ends_at'].forEach(k => delete out[k]);
+      ['email', 'billing_email', 'stripe_customer_id', 'stripe_subscription_id', 'subscription_status', 'trial_ends_at',
+        'payments_mode', 'stripe_connect_status', 'online_payment'].forEach(k => delete out[k]);
       out.viewer = { role: 'staff', name: req.staff.name, email: req.staff.email };
     } else {
       out.viewer = { role: 'owner', name: business.owner_name || '' };
@@ -117,11 +125,22 @@ function normalizeTeamMembers(raw) {
 }
 
 router.put('/api/business', async (req, res) => {
-  const allowed = ['name', 'owner_name', 'phone', 'address', 'business_hours', 'ai_name', 'business_type', 'timezone', 'barbers', 'team_members', 'deposit_enabled', 'deposit_amount', 'queue_enabled', 'queue_notify_timeout'];
+  const allowed = ['name', 'owner_name', 'phone', 'address', 'business_hours', 'ai_name', 'business_type', 'timezone', 'barbers', 'team_members', 'deposit_enabled', 'deposit_amount', 'queue_enabled', 'queue_notify_timeout', 'online_payment'];
   const updates = {};
   allowed.forEach(field => {
     if (req.body[field] !== undefined) updates[field] = req.body[field];
   });
+  // Deposits and online payments go through the shop's own Stripe account only
+  if (updates.online_payment !== undefined || updates.deposit_enabled === true) {
+    const { data: shop } = await supabase.from('businesses')
+      .select('payments_mode, stripe_connect_account_id, stripe_connect_status').eq('id', req.business.id).single();
+    if (updates.online_payment !== undefined && !['off', 'optional', 'required'].includes(updates.online_payment)) {
+      return res.status(400).json({ error: 'Choose off, optional or required.' });
+    }
+    if ((updates.deposit_enabled === true || (updates.online_payment && updates.online_payment !== 'off')) && !payments.connectReady(shop)) {
+      return res.status(400).json({ error: 'Set up payments with Stripe first (Settings → Payments).' });
+    }
+  }
   if (updates.owner_name !== undefined) {
     updates.owner_name = String(updates.owner_name || '').trim().slice(0, 100) || null;
   }
@@ -1497,10 +1516,13 @@ router.post('/api/bookings/:id/no-show', async (req, res) => {
     }
     const { data: business } = await supabase
       .from('businesses')
-      .select('deposit_amount')
+      .select('*')
       .eq('id', req.business.id)
       .single();
-    await depositService.chargeNoShow(booking, business);
+    if (!booking.stripe_account_id) {
+      return res.status(400).json({ error: "This deposit was saved before payments moved to the shop's Stripe account, so it can't be charged." });
+    }
+    await payments.chargeNoShow(business, booking);
     await supabase.from('bookings').update({ status: 'no-show' }).eq('id', booking.id);
     const { data: updated } = await supabase
       .from('bookings')
@@ -1512,6 +1534,66 @@ router.post('/api/bookings/:id/no-show', async (req, res) => {
     console.error('POST /api/bookings/:id/no-show error:', err.message);
     const status = err.type === 'StripeCardError' ? 402 : 500;
     res.status(status).json({ error: err.message || 'Failed to charge no-show deposit.' });
+  }
+});
+
+// ── Online payments (Stripe Connect; owner only) ─────────────────────────────
+async function loadShop(id) {
+  const { data } = await supabase.from('businesses').select('*').eq('id', id).single();
+  return data;
+}
+
+router.get('/api/payments/status', async (req, res) => {
+  try {
+    const shop = await loadShop(req.business.id);
+    if (!payments.paymentsAvailable(shop)) return res.json({ available: false });
+    const before = payments.connectReady(shop);
+    const { status, requirements } = await payments.refreshStatus(shop);
+    const after = payments.connectReady({ ...shop, stripe_connect_status: status });
+    // Deposits only apply once Stripe is ready, so the AI's deposit wording changes with it
+    if (before !== after && shop.deposit_enabled) syncAiPromptLater(shop.id, 'payments status');
+    res.json({
+      available: true,
+      test_mode: payments.modeFor(shop) === 'test',
+      status, // null (not started) | pending | review | active
+      requirements_due: requirements.length,
+      online_payment: shop.online_payment || 'off',
+    });
+  } catch (err) {
+    console.error('GET /api/payments/status error:', err.message);
+    res.status(502).json({ error: 'Could not reach Stripe. Please try again.' });
+  }
+});
+
+router.post('/api/payments/connect', async (req, res) => {
+  try {
+    res.json({ url: await payments.onboardingLink(await loadShop(req.business.id)) });
+  } catch (err) {
+    console.error('POST /api/payments/connect error:', err.message);
+    res.status(err.status || 502).json({ error: err.status ? err.message : 'Could not start Stripe setup. Please try again.' });
+  }
+});
+
+router.post('/api/payments/stripe-dashboard', async (req, res) => {
+  try {
+    res.json({ url: await payments.stripeDashboardLink(await loadShop(req.business.id)) });
+  } catch (err) {
+    console.error('POST /api/payments/stripe-dashboard error:', err.message);
+    res.status(err.status || 502).json({ error: err.status ? err.message : 'Could not open Stripe. Please try again.' });
+  }
+});
+
+router.post('/api/bookings/:id/refund', async (req, res) => {
+  try {
+    const { data: booking } = await supabase.from('bookings').select('*')
+      .eq('id', req.params.id).eq('business_id', req.business.id).maybeSingle();
+    if (!booking) return res.status(404).json({ error: 'Booking not found.' });
+    await payments.refundBooking(await loadShop(req.business.id), booking);
+    const { data: updated } = await supabase.from('bookings').select('*').eq('id', booking.id).single();
+    res.json({ booking: updated });
+  } catch (err) {
+    console.error('POST /api/bookings/:id/refund error:', err.message);
+    res.status(err.status || 502).json({ error: err.status ? err.message : (err.message || 'The refund did not go through.') });
   }
 });
 

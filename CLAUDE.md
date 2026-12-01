@@ -251,6 +251,16 @@ SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_
 - On checkout complete (Stripe webhook): sets is_active=true, subscription_status='trial', sends welcome email (mentions plan) + internal notification to hello@bimblyai.com
 - signupService.js: duplicate email → friendly isUserFacing error with 409
 
+## Online payments + no-show deposits (Stripe Connect; TEST MODE, Fade Room only, from 2026-11-30)
+- server/paymentsService.js. Each shop gets its own Stripe Express account; every charge is a DIRECT charge on it ({ stripeAccount }), so Stripe takes its fee and pays the shop's bank. Bimbly never holds the money, no application fee. Migration scripts/migrations/add-online-payments.sql (applied)
+- Gate: businesses.payments_mode null (hidden) | 'test' (sandbox keys STRIPE_TEST_SECRET_KEY) | 'live'. Only Fade Room has 'test'. connectReady = account + stripe_connect_status 'active' (pending | review | active, from charges_enabled/payouts_enabled)
+- Deposits only work when connectReady (depositsActive()); used by booking page, phone bookings, Vapi prompt deposit text, /deposit/:token. The old deposits on Bimbly's own Stripe account were removed (none existed). No-show charge needs bookings.stripe_account_id
+- Settings → Payments tab (only when payments_available): Stripe setup (POST /api/payments/connect → account link; return/refresh to dashboard ?stripe=return|refresh#/settings/payments), status (GET /api/payments/status refreshes from Stripe), Open Stripe (POST /api/payments/stripe-dashboard login link), online_payment off|optional|required, deposits. Owner only
+- Booking page: /info gives online_payment ('off' unless ready). POST payOnline → amount priced from the services table (a service with no price → pay at shop) → Checkout Session on the shop account (expires 31 min) → payment_url. required: booking held with payment_status 'pending', payment_required, no texts until paid; expired → cancelled. optional: confirmed at once; abandoned → pay_in_person. Paying online in full skips the deposit. /pay/:token (retry), /pay/done
+- Webhook POST /billing/connect-webhook ("events on connected accounts"; secrets STRIPE_TEST_CONNECT_WEBHOOK_SECRET / STRIPE_CONNECT_WEBHOOK_SECRET, both tried): account.updated, checkout.session.completed (kind booking_payment | deposit), checkout.session.expired, charge.refunded. Sandbox endpoint we_1UhgXWLSbC1ykbC2DpRSTqBV
+- Dashboard bookings: Payment column (PaymentBadge + DepositBadge), Refund (POST /api/bookings/:id/refund, full refund, Stripe keeps its fee)
+- Before going live: enable Connect in live Stripe, create the live Connect webhook, set payments_mode 'live' per shop, add to competitor monitor SHIPPED. Phone bookings are always pay at shop. Prices are charged as listed (no tax added)
+
 ## Stripe Billing
 - GET /billing/checkout?businessId=xxx — creates Checkout Session, redirects to Stripe. Only for shops with no stripe_subscription_id; others are redirected to /dashboard/#/billing
 - POST /billing/webhook — handles Stripe events (raw body required for sig verification)

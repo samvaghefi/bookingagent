@@ -1,0 +1,156 @@
+'use strict';
+
+// Fake Supabase: records updates, answers selects from small in-memory tables
+function fakeDb(tables) {
+  const updates = [];
+  const from = (table) => {
+    const filters = [];
+    let patch = null;
+    const api = {
+      select: () => api,
+      update: (p) => { patch = p; return api; },
+      eq: (k, v) => { filters.push([k, v]); return patch ? (finish(), api) : api; },
+      maybeSingle: () => Promise.resolve({ data: rows()[0] || null }),
+      single: () => Promise.resolve({ data: rows()[0] || null }),
+      then: (r) => r({ data: rows(), error: null }),
+    };
+    const rows = () => (tables[table] || []).filter(r => filters.every(([k, v]) => r[k] === v));
+    let done = false;
+    const finish = () => { if (!done) { done = true; updates.push({ table, patch, filters }); } };
+    return api;
+  };
+  return { from, updates };
+}
+
+const STRIPE = {
+  setupIntents: { retrieve: jest.fn().mockResolvedValue({ payment_method: 'pm_1' }) },
+  paymentIntents: { create: jest.fn().mockResolvedValue({ id: 'pi_dep' }) },
+  refunds: { create: jest.fn().mockResolvedValue({ id: 're_1' }) },
+};
+
+function load(tables) {
+  jest.resetModules();
+  const db = fakeDb(tables);
+  jest.doMock('@supabase/supabase-js', () => ({ createClient: () => db }));
+  jest.doMock('stripe', () => Object.assign(() => STRIPE, { webhooks: { constructEvent: jest.fn() } }));
+  process.env.STRIPE_TEST_SECRET_KEY = 'sk_test_x';
+  process.env.STRIPE_SECRET_KEY = 'sk_live_x';
+  return { payments: require('../../server/paymentsService'), db };
+}
+
+const SHOP = { id: 'biz1', name: 'Fade Room', payments_mode: 'test', stripe_connect_account_id: 'acct_1', stripe_connect_status: 'active', deposit_enabled: true, deposit_amount: 2000 };
+const BOOKING = { id: 'bk1', business_id: 'biz1', status: 'confirmed', payment_status: 'pending', payment_required: true, stripe_checkout_session_id: 'cs_1' };
+
+const ev = (type, object, account = 'acct_1') => ({ type, account, data: { object } });
+const patches = db => db.updates.filter(u => u.table === 'bookings').map(u => u.patch);
+
+describe('gates', () => {
+  const { payments } = load({});
+  test('only shops with payments_mode can use payments', () => {
+    expect(payments.paymentsAvailable({})).toBe(false);
+    expect(payments.paymentsAvailable({ payments_mode: 'test' })).toBe(true);
+  });
+  test('deposits need an active Stripe account', () => {
+    expect(payments.depositsActive({ ...SHOP, stripe_connect_status: 'pending' })).toBe(false);
+    expect(payments.depositsActive({ ...SHOP, payments_mode: null })).toBe(false);
+    expect(payments.depositsActive(SHOP)).toBe(true);
+  });
+  test('test shops use sandbox keys', () => {
+    expect(payments.modeFor(SHOP)).toBe('test');
+    expect(payments.modeFor({ payments_mode: 'live' })).toBe(process.env.TEST_MODE === 'true' ? 'test' : 'live');
+  });
+  test('account status', () => {
+    expect(payments.statusFromAccount({ charges_enabled: true, payouts_enabled: true })).toBe('active');
+    expect(payments.statusFromAccount({ details_submitted: true })).toBe('review');
+    expect(payments.statusFromAccount({})).toBe('pending');
+  });
+});
+
+describe('handleConnectEvent', () => {
+  test('paid booking: marked paid and the shop/customer get notified', async () => {
+    const { payments, db } = load({ businesses: [SHOP], bookings: [BOOKING] });
+    const onPaid = jest.fn();
+    const r = await payments.handleConnectEvent(ev('checkout.session.completed', {
+      id: 'cs_1', payment_status: 'paid', payment_intent: 'pi_1', amount_total: 3500,
+      metadata: { kind: 'booking_payment', booking_id: 'bk1' },
+    }), { onPaid });
+    expect(r).toBe('booking paid');
+    expect(patches(db)[0]).toMatchObject({ payment_status: 'paid', stripe_payment_intent_id: 'pi_1', payment_amount: 3500 });
+    expect(onPaid).toHaveBeenCalled();
+  });
+
+  test('optional payment already confirmed: no second confirmation text', async () => {
+    const { payments } = load({ businesses: [SHOP], bookings: [{ ...BOOKING, payment_required: false }] });
+    const onPaid = jest.fn();
+    await payments.handleConnectEvent(ev('checkout.session.completed', {
+      payment_status: 'paid', payment_intent: 'pi_1', amount_total: 3500, metadata: { kind: 'booking_payment', booking_id: 'bk1' },
+    }), { onPaid });
+    expect(onPaid).not.toHaveBeenCalled();
+  });
+
+  test('required payment never made: booking cancelled, time freed', async () => {
+    const { payments, db } = load({ businesses: [SHOP], bookings: [BOOKING] });
+    const r = await payments.handleConnectEvent(ev('checkout.session.expired', { id: 'cs_1', metadata: { kind: 'booking_payment', booking_id: 'bk1' } }));
+    expect(r).toBe('unpaid booking cancelled');
+    expect(patches(db)[0]).toMatchObject({ status: 'cancelled' });
+  });
+
+  test('optional payment abandoned: stays booked, pay at the shop', async () => {
+    const { payments, db } = load({ businesses: [SHOP], bookings: [{ ...BOOKING, payment_required: false }] });
+    await payments.handleConnectEvent(ev('checkout.session.expired', { id: 'cs_1', metadata: { kind: 'booking_payment', booking_id: 'bk1' } }));
+    expect(patches(db)[0]).toEqual({ payment_status: 'pay_in_person' });
+  });
+
+  test('an older expired session is ignored', async () => {
+    const { payments, db } = load({ businesses: [SHOP], bookings: [BOOKING] });
+    const r = await payments.handleConnectEvent(ev('checkout.session.expired', { id: 'cs_old', metadata: { kind: 'booking_payment', booking_id: 'bk1' } }));
+    expect(r).toBe('ignored');
+    expect(patches(db)).toHaveLength(0);
+  });
+
+  test('deposit card saved on the shop account', async () => {
+    const { payments, db } = load({ businesses: [SHOP], bookings: [{ ...BOOKING, deposit_status: 'pending' }] });
+    await payments.handleConnectEvent(ev('checkout.session.completed', {
+      setup_intent: 'seti_1', customer: 'cus_1', metadata: { kind: 'deposit', booking_id: 'bk1' },
+    }));
+    expect(patches(db)[0]).toMatchObject({ deposit_status: 'secured', stripe_payment_method_id: 'pm_1', stripe_account_id: 'acct_1' });
+  });
+
+  test('event from another shop\'s account cannot touch this booking', async () => {
+    const other = { ...SHOP, id: 'biz2', stripe_connect_account_id: 'acct_2' };
+    const { payments, db } = load({ businesses: [SHOP, other], bookings: [BOOKING] });
+    const r = await payments.handleConnectEvent(ev('checkout.session.completed', {
+      payment_status: 'paid', metadata: { kind: 'booking_payment', booking_id: 'bk1' },
+    }, 'acct_2'));
+    expect(r).toBe('ignored: booking not found');
+    expect(patches(db)).toHaveLength(0);
+  });
+
+  test('account.updated saves the status', async () => {
+    const { payments, db } = load({ businesses: [{ ...SHOP, stripe_connect_status: 'pending' }] });
+    await payments.handleConnectEvent(ev('account.updated', { charges_enabled: true, payouts_enabled: true }));
+    expect(db.updates.find(u => u.table === 'businesses').patch).toEqual({ stripe_connect_status: 'active' });
+  });
+});
+
+describe('charges happen on the shop\'s own account', () => {
+  test('no-show deposit', async () => {
+    const { payments } = load({});
+    await payments.chargeNoShow(SHOP, { id: 'bk1', stripe_customer_id: 'cus_1', stripe_payment_method_id: 'pm_1', stripe_account_id: 'acct_1' });
+    const [params, opts] = STRIPE.paymentIntents.create.mock.calls.at(-1);
+    expect(params.amount).toBe(2000);
+    expect(params.application_fee_amount).toBeUndefined();
+    expect(opts).toEqual({ stripeAccount: 'acct_1' });
+  });
+
+  test('refund', async () => {
+    const { payments } = load({});
+    await payments.refundBooking(SHOP, { id: 'bk1', payment_status: 'paid', stripe_payment_intent_id: 'pi_1', stripe_account_id: 'acct_1' });
+    expect(STRIPE.refunds.create).toHaveBeenLastCalledWith({ payment_intent: 'pi_1' }, { stripeAccount: 'acct_1' });
+  });
+
+  test('refund refused without an online payment', async () => {
+    const { payments } = load({});
+    await expect(payments.refundBooking(SHOP, { payment_status: 'pay_in_person' })).rejects.toMatchObject({ status: 400 });
+  });
+});

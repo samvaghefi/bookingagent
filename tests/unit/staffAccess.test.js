@@ -24,6 +24,7 @@ const DENIED = [
   'GET /api/queue/qr', 'POST /api/queue/q1/notify', 'POST /api/queue/q1/remove',
   'POST /api/auth/change-password',
   'POST /api/bookings/b1/no-show', 'POST /api/bookings/b1/waive-deposit',
+  'GET /api/payments/status', 'POST /api/payments/connect', 'POST /api/payments/stripe-dashboard', 'POST /api/bookings/b1/refund',
   // tricks
   'DELETE /api/bookings', 'PUT /api/bookings', 'PUT /api/bookings/b1/status', 'DELETE /api/bookings/b1', 'GET /api/bookings/b1/cancel/x', 'GET /api/clients/c1/export',
   'POST /api/bookings/b1/status/../../billing/cancel', 'GET /api/businessx', 'POST /onboarding/complete', 'POST /api/onboarding/complete',
