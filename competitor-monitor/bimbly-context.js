@@ -59,6 +59,7 @@ const NOT_YET_BUILT = [
   { feature: 'Reserve with Google integration', appears: /reserve.?with.?google/i },
   { feature: 'Live "your place in line" page for people waiting in the queue, linked from a "you\'re in line" text when they join (the line itself and the "you\'re up" text already exist)', appears: /queueStatusPage|queue_status_token|sendQueueJoinedSMS/ },
   { feature: 'Private client notes from the owner and team members that the voice AI reads silently when booking (extra time, their usual team member, a buffer for late arrivals) and never says to the caller', appears: /aiClientNotes|ai_notes|clientNotesForAI/ },
+  { feature: 'Multi-shop / franchise plan: a head office account that sees every location\'s performance and schedule in one place', appears: /headOffice|head_office|organization_id/ },
   { feature: 'Log of which team member changed which booking', appears: /booking_changes|audit_log|change_log/ },
   { feature: 'Self-serve choice of AI languages (English only by default; Korean can be switched on for a shop by hand)', appears: /LanguagePicker|supported_languages.*select/ },
 ];
