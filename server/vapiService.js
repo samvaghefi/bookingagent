@@ -16,8 +16,10 @@ const { formatBusinessHours, formatServices, getTimezoneInfo, formatTeamMembers 
 
 // Load the canonical system prompt template from disk (version-controlled source of truth)
 const PROMPT_TEMPLATE_PATH = path.join(__dirname, '..', 'vapi-system-prompt.txt');
-function loadSystemPromptTemplate() {
-  return fs.readFileSync(PROMPT_TEMPLATE_PATH, 'utf8');
+// Voice AI preview shops (server/aiPreview.js) get the preview prompt instead
+const PREVIEW_PROMPT_TEMPLATE_PATH = path.join(__dirname, '..', 'vapi-system-prompt.preview.txt');
+function loadSystemPromptTemplate(preview = false) {
+  return fs.readFileSync(preview ? PREVIEW_PROMPT_TEMPLATE_PATH : PROMPT_TEMPLATE_PATH, 'utf8');
 }
 
 const VAPI_BASE = 'https://api.vapi.ai';
@@ -250,7 +252,7 @@ function buildSystemPrompt(business, { services = [], businessHours = null } = {
     depositPolicyText = `DEPOSIT POLICY:\nThis business holds appointments with a CA$${amountDollars} no-show fee. After the booking, the customer gets a text with a secure link to add a card. Nothing is charged now: the card is only charged CA$${amountDollars} if they miss the appointment. They still pay for the service at the shop.`;
   }
 
-  let prompt = loadSystemPromptTemplate();
+  let prompt = loadSystemPromptTemplate(require('./aiPreview').isAiPreview(business));
   prompt = prompt
     .replace(/\{\{businessName\}\}/g,     business.name)
     .replace(/\{\{businessLocation\}\}/g, business.address || tzInfo.location)

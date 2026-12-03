@@ -7,6 +7,7 @@ npm run evals                                  # every scenario once
 npm run evals -- --trials 3                    # each scenario 3 times (the model varies run to run)
 npm run evals -- --only time-taken,no-name     # just these
 npm run evals -- --concurrency 6               # calls run side by side (default 4)
+npm run evals -- --preview                     # as a voice AI preview shop (server/aiPreview.js: preview prompt + rules)
 ```
 
 Needs `ANTHROPIC_API_KEY`, which is read from `.env`. Nothing else is read from `.env`. A full run of 21 scenarios costs about US$0.85; with `--trials 3` it's about US$2.50. Exit code 0 means everything passed, 1 means a scenario failed, and 2 means the run itself broke.
@@ -50,6 +51,7 @@ Scripts are fixed, so write each line so it works whatever order the agent asks 
 | Team | The saved team member matches (only when `expected.teamMember` is set). |
 | Price | The agent said an amount that appeared in a `lookupService` reply (only when `priceQuoted` is true). |
 | Grounded | The agent never (a) said a time was open before any `checkAvailability`, (b) said a dollar amount that no `lookupService` reply gave, or (c) said "you're booked" before `bookAppointment` replied BOOKED. Opening hours are allowed, because they're in the prompt by design. |
+| Dates | Every weekday + date the agent says ("Friday, January 15", "Friday the 15th") is really that weekday. |
 | No dupes | At most one booking was saved on the call. |
 
 "Grounded" uses text patterns over the agent's sentences, so it can miss things or flag the wrong sentence. Read the quoted sentence in the failure before acting on it.

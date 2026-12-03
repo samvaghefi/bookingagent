@@ -15,12 +15,23 @@
 const { DateTime } = require('luxon');
 const availability = require('./availabilityService');
 const { spokenDuration, spokenPrice } = require('./vapiHelpers');
+const { isAiPreview } = require('./aiPreview');
 
 const { parseDate, parseTime, spokenTime, spokenDate, describeRanges, DEFAULT_TZ } = availability;
 
 function todayLine(tz) {
   const now = DateTime.now().setZone(tz).setLocale('en-US');
   return `Today is ${now.toFormat('cccc, LLLL d, yyyy')} and it is ${now.toFormat('h:mm a')}.`;
+}
+
+// Voice AI preview shops (aiPreview.js): the next two weeks with their weekdays, so the model
+// looks dates up instead of working them out ("next Friday" was once booked on a Wednesday).
+const DATE_LIST_DAYS = 14;
+function upcomingDatesLine(tz) {
+  const today = DateTime.now().setZone(tz).setLocale('en-US').startOf('day');
+  const days = Array.from({ length: DATE_LIST_DAYS }, (_, i) => today.plus({ days: i + 1 }))
+    .map(d => `${d.toFormat('cccc, LLLL d')} is ${d.toISODate()}`);
+  return `Coming dates: ${days.join('; ')}.`;
 }
 
 // "A", "A or B", "A, B or C"
@@ -63,7 +74,7 @@ const REASONS = {
  */
 async function handleCheckAvailability(business, args = {}, { onAvailable } = {}) {
   const tz = business.timezone || DEFAULT_TZ;
-  const head = todayLine(tz);
+  const head = isAiPreview(business) ? `${todayLine(tz)} ${upcomingDatesLine(tz)}` : todayLine(tz);
   const date = parseDate(args.date, tz);
   if (!date) {
     return `${head} I need the date as YYYY-MM-DD (for example ${DateTime.now().setZone(tz).plus({ days: 1 }).toISODate()}). Work out the date the caller means, then check again.`;
@@ -318,4 +329,4 @@ async function handleLookupService(business, args = {}) {
   return lookupServiceReply(services, args.service || args.name || args.query);
 }
 
-module.exports = { bookedMessage, handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, lookupServiceReply, fillFromCall };
+module.exports = { upcomingDatesLine, bookedMessage, handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, lookupServiceReply, fillFromCall };

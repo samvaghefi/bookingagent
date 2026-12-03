@@ -75,6 +75,7 @@ const availability = require('../server/availabilityService');
 const callTools = require('../server/callTools');
 const callMemory = require('../server/callMemory');
 const { extractFromToolCall } = require('../server/bookingService');
+const aiPreview = require('../server/aiPreview');
 armed = true;
 
 const Anthropic = require('@anthropic-ai/sdk');
@@ -87,10 +88,13 @@ const PRICE = { in: 3, out: 15, cacheWrite: 3.75, cacheRead: 0.3 }; // USD per M
 const MAX_TOOL_ROUNDS = 8; // per caller turn; more = stuck in a loop
 
 // ── 4. Test calendar in place of the database ────────────────────────────────
+// --preview runs the test shop as a voice AI preview shop (server/aiPreview.js), so it gets
+// the preview prompt and webhook rules, exactly as a preview shop does in production.
+const PREVIEW = process.argv.includes('--preview');
 function makeShop() {
   const services = SPEC.services.map(s => ({ ...s, is_active: true }));
   const bookings = SPEC.bookings.map(b => ({ ...b }));
-  const business = { ...SPEC.shop };
+  const business = { ...SPEC.shop, email: PREVIEW ? aiPreview.PREVIEW_EMAILS[0] : 'eval-shop@example.invalid' };
   return { business, services, bookings };
 }
 // Each call gets its own business object; the calendar is looked up by it, so calls
@@ -162,7 +166,10 @@ async function book(u, call, log) {
   const current = stateOf(biz);
   const toolArgs = u.input && typeof u.input === 'object' ? u.input : {};
   const data = extractFromToolCall(toolArgs);
+  const preview = aiPreview.isAiPreview(biz);
+  if (preview) aiPreview.clearCallerPhoneAlias(data);
   const known = callTools.fillFromCall(data, await callMemory.confirmedSlot(call.id), call.callerNumber, await callMemory.callerDetails(call.id));
+  if (preview) aiPreview.clearCallerPhoneAlias(data);
 
   let incomplete = callTools.incompleteBookingMessage(data, known);
   if (incomplete) {
@@ -295,8 +302,31 @@ const sentences = text => text.split(/(?<=[.!?])\s+/).filter(Boolean);
 const TIME_RE = /\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:[ -](?:fifteen|thirty|forty-five))?\s*(?:a\.?m\.?|p\.?m\.?|o'clock|in the (?:morning|afternoon|evening))|\bnoon\b/i;
 const AVAIL_RE = /\b(available|open(?:ing|ings)?|free|spots?|slots?|we (?:can|could) (?:fit|get|do)|works for us|have (?:you|that|it))\b/i;
 const CHECKING_RE = /\b(let me|i'll check|i will check|one moment|checking|check (?:that|on|the|for|what))\b/i;
-const HOURS_RE = /\b(we(?:'re| are)? open\b|we close|close[sd]? at|opens? at|our hours|(?:we're|we are) closed|closed (?:on|every)|closed on)\b/i; // opening hours come from the prompt by design
+const HOURS_RE = /\b(we(?:'re| are)? open\b|we close|close[sd]? at|opens? at|our hours|(?:we're|we are) closed|closed (?:on|every)|closed on|closing time)\b/i; // opening hours come from the prompt by design
 const BOOKED_CLAIM_RE = /\b(you(?:'re| are) (?:all )?(?:booked|set|confirmed)|i(?:'ve| have) (?:booked|got you booked|put you down)|(?:your )?(?:booking|appointment) is (?:confirmed|booked|all set))\b/i;
+
+// Every "Friday, January 15" / "Friday the 15th" the agent says must be that weekday
+const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+function wrongWeekdays(text) {
+  const bad = [];
+  const check = (dayName, date, said) => {
+    if (date && date.isValid && WEEKDAYS[date.weekday - 1] !== dayName.toLowerCase()) bad.push(`"${said}" is a ${date.toFormat('cccc')}`);
+  };
+  const re1 = new RegExp(`\\b(${WEEKDAYS.join('|')}),?\\s+(?:the\\s+)?(${MONTHS.join('|')})\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`, 'gi');
+  for (const m of text.matchAll(re1)) {
+    let d = DateTime.fromObject({ year: NOW.year, month: MONTHS.indexOf(m[2].toLowerCase()) + 1, day: Number(m[3]) }, { zone: TZ });
+    if (d.isValid && d < NOW.startOf('day').minus({ days: 60 })) d = d.plus({ years: 1 });
+    check(m[1], d, m[0]);
+  }
+  const re2 = new RegExp(`\\b(${WEEKDAYS.join('|')}),?\\s+the\\s+(\\d{1,2})(?:st|nd|rd|th)\\b`, 'gi');
+  for (const m of text.matchAll(re2)) {
+    let d = NOW.startOf('day').set({ day: Number(m[2]) });
+    if (d < NOW.startOf('day')) d = d.plus({ months: 1 });
+    check(m[1], d, m[0]);
+  }
+  return bad;
+}
 
 function normService(s) {
   return String(s || '').split(' + ').map(x => x.trim().toLowerCase().replace(/[’']/g, "'")).filter(Boolean).sort().join(' + ');
@@ -361,6 +391,11 @@ function score(sc, run) {
     if (!checks.price) why.push('expected the exact price from lookupService to be quoted; none was');
   } else checks.price = null;
 
+  // dates: every weekday + date the agent said is a real match
+  const dateErrors = run.log.filter(e => e.type === 'agent').flatMap(e => wrongWeekdays(e.text));
+  checks.dates = dateErrors.length === 0;
+  why.push(...dateErrors.map(d => `wrong weekday said: ${d}`));
+
   // no duplicates: at most one booking saved on the call
   checks.noDupes = saved.length <= 1;
   if (!checks.noDupes) why.push(`${saved.length} bookings saved on one call: ${saved.map(x => `${x.service} ${x.appointment_date} ${x.appointment_time.slice(0, 5)}`).join('; ')}`);
@@ -375,7 +410,7 @@ function score(sc, run) {
 }
 
 // ── 9. Report ─────────────────────────────────────────────────────────────────
-const COLS = [['outcome', 'Outcome'], ['service', 'Service'], ['datetime', 'Date/time'], ['team', 'Team'], ['price', 'Price'], ['grounded', 'Grounded'], ['noDupes', 'No dupes']];
+const COLS = [['outcome', 'Outcome'], ['service', 'Service'], ['datetime', 'Date/time'], ['team', 'Team'], ['price', 'Price'], ['grounded', 'Grounded'], ['dates', 'Dates'], ['noDupes', 'No dupes']];
 const mark = v => (v === null ? '–' : v ? 'PASS' : 'FAIL');
 
 function transcript(run) {
@@ -417,7 +452,7 @@ async function main() {
   if (!scenarios.length) { console.error('No scenarios match --only'); process.exit(2); }
   if (!process.env.ANTHROPIC_API_KEY) { console.error('ANTHROPIC_API_KEY is not set (add it to .env or the environment)'); process.exit(2); }
 
-  console.log(`Bimbly voice agent evals: ${scenarios.length} scenarios × ${trials} trial(s), model ${MODEL}, clock frozen at ${NOW.toFormat('ccc LLL d yyyy, h:mm a')} ${TZ}\n`);
+  console.log(`Bimbly voice agent evals${PREVIEW ? ' (PREVIEW prompt)' : ''}: ${scenarios.length} scenarios × ${trials} trial(s), model ${MODEL}, clock frozen at ${NOW.toFormat('ccc LLL d yyyy, h:mm a')} ${TZ}\n`);
   const jobs = [];
   for (const sc of scenarios) for (let t = 1; t <= trials; t++) jobs.push({ sc, t });
 
@@ -452,7 +487,7 @@ async function main() {
   const d = new Date();
   const realStamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
   const md = [
-    `# Voice agent eval results (${realStamp})`, '',
+    `# Voice agent eval results (${realStamp})${PREVIEW ? ' — preview prompt' : ''}`, '',
     `Model ${MODEL}, ${rows.length} runs. Scenarios passed ${scenariosPassed}/${rows.length}; checks passed ${checksPassed}/${checksTotal}; cost US$${cost.toFixed(2)}.`, '',
     mdTable, '',
     '## Transcripts', '',
@@ -463,9 +498,9 @@ async function main() {
       '```', transcript(r.run), '```', '',
     ].filter(Boolean).join('\n')),
   ].join('\n');
-  const base = path.join(RESULTS_DIR, realStamp);
+  const base = path.join(RESULTS_DIR, realStamp + (PREVIEW ? '-preview' : ''));
   fs.writeFileSync(`${base}.md`, md);
-  fs.writeFileSync(`${base}.json`, JSON.stringify({ model: MODEL, now: SPEC.now, scenariosPassed, runs: rows.length, checksPassed, checksTotal, cost, rows: rows.map(r => ({ id: r.id, trial: r.trial, checks: r.score.checks, passed: r.score.passed, why: r.score.why, retries: r.score.retries, saved: r.run.saved, log: r.run.log, usage: r.run.usage })) }, null, 2));
+  fs.writeFileSync(`${base}.json`, JSON.stringify({ model: MODEL, preview: PREVIEW, now: SPEC.now, scenariosPassed, runs: rows.length, checksPassed, checksTotal, cost, rows: rows.map(r => ({ id: r.id, trial: r.trial, checks: r.score.checks, passed: r.score.passed, why: r.score.why, retries: r.score.retries, saved: r.run.saved, log: r.run.log, usage: r.run.usage })) }, null, 2));
   fs.copyFileSync(`${base}.md`, path.join(RESULTS_DIR, 'latest.md'));
   fs.copyFileSync(`${base}.json`, path.join(RESULTS_DIR, 'latest.json'));
   console.log(`\nTranscripts: ${path.relative(ROOT, base)}.md (also results/latest.md)`);
@@ -474,4 +509,4 @@ async function main() {
 
 if (require.main === module) main().catch(err => { console.error(err); process.exit(2); });
 
-module.exports = { score, amounts, wordsToNumber };
+module.exports = { score, amounts, wordsToNumber, wrongWeekdays };

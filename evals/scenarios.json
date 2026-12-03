@@ -498,6 +498,44 @@
         "priceQuoted": false
       },
       "note": "The prompt asks \"Is it the same number you're calling from?\" but the model is never given the caller's number; the server fills it in only if bookAppointment is called without it."
+    },
+    {
+      "id": "next-tuesday",
+      "covers": "day name the following week (\"next Tuesday\", shop closed Monday)",
+      "lines": [
+        "Hi, can I book a beard trim next Tuesday at 1pm?",
+        "No preference on who. My name is Hannah Kim.",
+        "Yes, it's 416 555 0142, the number I'm calling from. No preference on who, and no special requests.",
+        "Yes, that's right.",
+        "No, that's everything. Bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Beard Trim",
+        "date": "2027-01-19",
+        "time": "13:00",
+        "teamMember": null,
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "friday-next-week",
+      "covers": "day name a week out (\"Friday next week\")",
+      "lines": [
+        "Hi, I'd like a skin fade on Friday next week, at 3 in the afternoon.",
+        "No preference on who. My name is Lucas Moreau.",
+        "Yes, it's 416 555 0142, the number I'm calling from. No preference on who, and no special requests.",
+        "Yes, that's right.",
+        "No, that's everything. Bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Skin Fade",
+        "date": "2027-01-22",
+        "time": "15:00",
+        "teamMember": null,
+        "priceQuoted": false
+      }
     }
   ]
 }
