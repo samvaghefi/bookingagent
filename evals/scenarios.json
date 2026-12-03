@@ -536,6 +536,33 @@
         "teamMember": null,
         "priceQuoted": false
       }
+    },
+    {
+      "id": "call-replay-dec3",
+      "covers": "replay of the 2026-12-03 Framar test call: \"next Tuesday\", number not read out, short answers",
+      "lines": [
+        "Hey. I wanted to book a haircut for myself.",
+        "It's a men's haircut.",
+        "No, that's good. Can I book that for next Tuesday?",
+        "Anytime works.",
+        "Yeah. Let's do 10 AM.",
+        "Yeah. It's Sammy David.",
+        "No preference, whoever's free at 10.",
+        "It's the same one that I'm calling from.",
+        "Yeah.",
+        "No.",
+        "No.",
+        "No. That's it. Thank you."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Men's Haircut",
+        "date": "2027-01-19",
+        "time": "10:00",
+        "teamMember": null,
+        "priceQuoted": false
+      },
+      "note": "From Wednesday Jan 13, next Tuesday is Jan 19. Lines are the caller's words from the live call (shop-specific details changed)."
     }
   ]
 }

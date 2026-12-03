@@ -11,15 +11,41 @@ const { buildSystemPrompt } = require('../../server/vapiService');
 
 const shop = email => ({ name: 'Test Shop', email, timezone: 'America/Toronto', business_hours: null, team_members: [] });
 
-test('no shop is in preview right now', () => {
-  expect(PREVIEW_EMAILS).toEqual([]);
-  expect(isAiPreview(shop('demo@bimblyai.com'))).toBe(false);
+test('only the listed shops are in preview', () => {
+  for (const email of PREVIEW_EMAILS) {
+    expect(email).toBe(email.trim().toLowerCase());
+    expect(isAiPreview(shop(email.toUpperCase()))).toBe(true);
+  }
+  expect(isAiPreview(shop('owner@realshop.ca'))).toBe(false);
+  expect(isAiPreview(shop(null))).toBe(false);
   expect(isAiPreview(null)).toBe(false);
 });
 
-test('with no preview running, the preview prompt is the same as the main prompt', () => {
+test('preview prompt: same as the main prompt when no preview runs, otherwise used for preview shops only', () => {
   const read = f => fs.readFileSync(path.join(__dirname, '..', '..', f), 'utf8');
-  if (!PREVIEW_EMAILS.length) expect(read('vapi-system-prompt.preview.txt')).toBe(read('vapi-system-prompt.txt'));
+  const main = read('vapi-system-prompt.txt');
+  const preview = read('vapi-system-prompt.preview.txt');
+  if (!PREVIEW_EMAILS.length) { expect(preview).toBe(main); return; }
+  expect(preview).not.toBe(main);
+  const previewShop = buildSystemPrompt(shop(PREVIEW_EMAILS[0]));
+  const otherShop = buildSystemPrompt(shop('owner@realshop.ca'));
+  expect(previewShop).not.toBe(otherShop);
+  expect(otherShop).toBe(buildSystemPrompt(shop('another@realshop.ca')));
+});
+
+test('current preview (Framar Salon): the four call fixes are in the preview prompt only', () => {
+  expect(PREVIEW_EMAILS).toEqual(['demo@bimblyai.com']);
+  const framar = buildSystemPrompt(shop('demo@bimblyai.com'));
+  const other = buildSystemPrompt(shop('owner@realshop.ca'));
+  for (const line of [
+    "Don't say a date out loud",
+    'ask about it once, with this question only',
+    'send customerName as "Phone caller (name not given)"',
+    'After you call endCall, say nothing more',
+  ]) {
+    expect(framar).toContain(line);
+    expect(other).not.toContain(line);
+  }
 });
 
 test('every shop gets the rolled-out prompt (caller number, prices when asked, date list)', () => {

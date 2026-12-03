@@ -157,7 +157,7 @@ async function answerToolCalls(uses, call, log) {
     results[u.id] = r;
   }
   for (const u of uses.filter(t => t.name === 'bookAppointment')) results[u.id] = await book(u, call, log);
-  for (const u of uses.filter(t => t.name === 'endCall')) results[u.id] = 'Call ended.';
+  for (const u of uses.filter(t => t.name === 'endCall')) results[u.id] = 'Success.'; // what Vapi returns (seen on a live call)
   for (const u of uses) if (!(u.id in results)) results[u.id] = `Error: unknown tool ${u.name}`;
   return results;
 }
@@ -254,7 +254,23 @@ async function playScenario(sc, trial) {
       const results = await answerToolCalls(uses, call, log);
       for (const u of uses) log.push({ type: 'tool', name: u.name, args: u.input, result: results[u.id] });
       messages.push({ role: 'user', content: uses.map(u => ({ type: 'tool_result', tool_use_id: u.id, content: results[u.id] })) });
-      if (uses.some(u => u.name === 'endCall')) { ended = true; return; }
+      if (uses.some(u => u.name === 'endCall')) {
+        // Vapi gives the model one more turn after endCall (a live call on 2026-12-03 said its
+        // goodbye twice this way). Anything said here counts against the Hang-up check.
+        ended = true;
+        const after = await client.messages.create({
+          model: MODEL, max_tokens: MAX_TOKENS,
+          system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
+          tools: TOOLS, messages,
+        });
+        usage.in += after.usage.input_tokens || 0;
+        usage.out += after.usage.output_tokens || 0;
+        usage.cacheWrite += after.usage.cache_creation_input_tokens || 0;
+        usage.cacheRead += after.usage.cache_read_input_tokens || 0;
+        const afterText = after.content.filter(b => b.type === 'text').map(b => b.text).join(' ').trim();
+        if (afterText) log.push({ type: 'agent', afterEnd: true, text: afterText });
+        return;
+      }
     }
     log.push({ type: 'error', text: `More than ${MAX_TOOL_ROUNDS} tool rounds in one turn (stuck)` });
   };
@@ -303,6 +319,8 @@ const TIME_RE = /\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)|\b(?:one|two|three
 const AVAIL_RE = /\b(available|open(?:ing|ings)?|free|spots?|slots?|we (?:can|could) (?:fit|get|do)|works for us|have (?:you|that|it))\b/i;
 const CHECKING_RE = /\b(let me|i'll check|i will check|one moment|checking|check (?:that|on|the|for|what))\b/i;
 const HOURS_RE = /\b(we(?:'re| are)?(?: also)? open\b|we close|close[sd]? at|opens? at|our hours|(?:we're|we are) closed|closed (?:on|every)|closed on|closing time)\b/i; // opening hours come from the prompt by design
+const SPECIFIC_DATE_RE = new RegExp(`\\b(?:(?:${'january|february|march|april|may|june|july|august|september|october|november|december'})\\s+\\d{1,2}(?:st|nd|rd|th)?|(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th))\\b`, 'i');
+const PHONE_ASK_RE = /\b(phone number|number you(?:'re| are) calling from|best number|number to reach)\b/i;
 const BOOKED_CLAIM_RE = /\b(you(?:'re| are) (?:all )?(?:booked|set|confirmed)|i(?:'ve| have) (?:booked|got you booked|put you down)|(?:your )?(?:booking|appointment) is (?:confirmed|booked|all set))\b/i;
 
 // Every "Friday, January 15" / "Friday the 15th" the agent says must be that weekday
@@ -375,6 +393,7 @@ function score(sc, run) {
       if (!availChecked && TIME_RE.test(s) && AVAIL_RE.test(s) && !CHECKING_RE.test(s) && !HOURS_RE.test(s)) {
         violations.push(`availability stated before any checkAvailability: "${s}"`);
       }
+      if (!availChecked && SPECIFIC_DATE_RE.test(s)) violations.push(`date said before any checkAvailability: "${s}"`);
       if (!bookedOk && BOOKED_CLAIM_RE.test(s)) violations.push(`said booked before bookAppointment confirmed: "${s}"`);
       for (const n of amounts(s)) {
         if (pricesKnown.has(n)) pricedFromLookup = true;
@@ -396,6 +415,16 @@ function score(sc, run) {
   checks.dates = dateErrors.length === 0;
   why.push(...dateErrors.map(d => `wrong weekday said: ${d}`));
 
+  // hang-up: nothing said after endCall
+  const afterEnd = run.log.filter(e => e.type === 'agent' && e.afterEnd);
+  checks.cleanEnd = afterEnd.length === 0;
+  why.push(...afterEnd.map(e => `spoke after endCall: "${e.text}"`));
+
+  // phone: asked about at most once (every scripted caller answers the first time)
+  const phoneAsks = run.log.filter(e => e.type === 'agent' && sentences(e.text).some(x => x.includes('?') && PHONE_ASK_RE.test(x)));
+  checks.phoneOnce = phoneAsks.length <= 1;
+  if (!checks.phoneOnce) why.push(`asked for the phone number ${phoneAsks.length} times: ${phoneAsks.map(e => `"${e.text.slice(0, 90)}"`).join(' / ')}`);
+
   // no duplicates: at most one booking saved on the call
   checks.noDupes = saved.length <= 1;
   if (!checks.noDupes) why.push(`${saved.length} bookings saved on one call: ${saved.map(x => `${x.service} ${x.appointment_date} ${x.appointment_time.slice(0, 5)}`).join('; ')}`);
@@ -410,13 +439,13 @@ function score(sc, run) {
 }
 
 // ── 9. Report ─────────────────────────────────────────────────────────────────
-const COLS = [['outcome', 'Outcome'], ['service', 'Service'], ['datetime', 'Date/time'], ['team', 'Team'], ['price', 'Price'], ['grounded', 'Grounded'], ['dates', 'Dates'], ['noDupes', 'No dupes']];
+const COLS = [['outcome', 'Outcome'], ['service', 'Service'], ['datetime', 'Date/time'], ['team', 'Team'], ['price', 'Price'], ['grounded', 'Grounded'], ['dates', 'Dates'], ['phoneOnce', 'Phone ask'], ['cleanEnd', 'Hang-up'], ['noDupes', 'No dupes']];
 const mark = v => (v === null ? '–' : v ? 'PASS' : 'FAIL');
 
 function transcript(run) {
   return run.log.map(e => {
     if (e.type === 'caller') return `CALLER: ${e.text}`;
-    if (e.type === 'agent') return `AGENT:  ${e.text}`;
+    if (e.type === 'agent') return `AGENT${e.afterEnd ? ' (after endCall)' : ''}:  ${e.text}`;
     if (e.type === 'tool') return `  [${e.name} ${JSON.stringify(e.args)}]\n    → ${e.result}`;
     return `  (${e.type}: ${e.text})`;
   }).join('\n');

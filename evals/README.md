@@ -50,8 +50,10 @@ Scripts are fixed, so write each line so it works whatever order the agent asks 
 | Date/time | The saved date and start time match. |
 | Team | The saved team member matches (only when `expected.teamMember` is set). |
 | Price | The agent said an amount that appeared in a `lookupService` reply (only when `priceQuoted` is true). |
-| Grounded | The agent never (a) said a time was open before any `checkAvailability`, (b) said a dollar amount that no `lookupService` reply gave, or (c) said "you're booked" before `bookAppointment` replied BOOKED. Opening hours are allowed, because they're in the prompt by design. |
+| Grounded | The agent never (a) said a time was open before any `checkAvailability`, (b) said a dollar amount that no `lookupService` reply gave, or (c) said "you're booked" before `bookAppointment` replied BOOKED, or (d) said a specific date ("December 8th", "the 15th") before any `checkAvailability`. Opening hours are allowed, because they're in the prompt by design. |
 | Dates | Every weekday + date the agent says ("Friday, January 15", "Friday the 15th") is really that weekday. |
+| Phone ask | The agent asked about the phone number at most once (every scripted caller answers the first time). |
+| Hang-up | The agent said nothing after `endCall`. Like Vapi, the runner gives the model one more turn after `endCall` returns "Success." |
 | No dupes | At most one booking was saved on the call. |
 
 "Grounded" uses text patterns over the agent's sentences, so it can miss things or flag the wrong sentence. Read the quoted sentence in the failure before acting on it.

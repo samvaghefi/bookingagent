@@ -2,9 +2,13 @@
 
 /**
  * Voice AI preview: shops that try voice-AI changes before every other shop.
- * No shop is in preview right now: vapi-system-prompt.preview.txt is a copy of the main
- * prompt. To start a preview, add the shop's email, edit the preview prompt, gate any new
- * server behaviour on isAiPreview(business), and run evals with --preview.
+ * To start a preview: add the shop's email, edit the preview prompt, gate any new server
+ * behaviour on isAiPreview(business), and run evals with --preview. When no preview is
+ * running, the list is empty and the preview prompt is a copy of the main prompt.
+ *
+ * Current preview (2026-12-03, Framar Salon, prompt only): no date said before
+ * checkAvailability replies, the phone asked about once, callers who won't give a name are
+ * booked as "Phone caller (name not given)", goodbye said once (nothing after endCall).
  *
  * A preview shop's assistant is built from vapi-system-prompt.preview.txt instead of
  * vapi-system-prompt.txt, and the booking webhook applies the preview rules below.
@@ -17,7 +21,7 @@
  * when asked, date list in checkAvailability), rolled out to every shop 2026-12-03.
  */
 
-const PREVIEW_EMAILS = [];
+const PREVIEW_EMAILS = ['demo@bimblyai.com']; // Framar Salon (demo shop)
 
 function isAiPreview(business) {
   return !!business && PREVIEW_EMAILS.includes(String(business.email || '').trim().toLowerCase());
