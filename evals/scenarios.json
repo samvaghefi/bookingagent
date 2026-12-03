@@ -1,0 +1,503 @@
+{
+  "about": "Scripted test calls for the Bimbly voice agent. The clock is frozen at `now`; the shop, menu and calendar below are made up and stand in for the database. See evals/README.md.",
+  "now": "2027-01-13T10:00:00",
+  "callerNumber": "+14165550142",
+  "shop": {
+    "id": "eval-shop",
+    "name": "Maple Street Barbers",
+    "address": "123 Example Street, Toronto",
+    "timezone": "America/Toronto",
+    "deposit_enabled": false,
+    "business_hours": {
+      "monday": {
+        "open": "09:00",
+        "close": "18:00",
+        "closed": true
+      },
+      "tuesday": {
+        "open": "09:00",
+        "close": "18:00",
+        "closed": false
+      },
+      "wednesday": {
+        "open": "09:00",
+        "close": "18:00",
+        "closed": false
+      },
+      "thursday": {
+        "open": "09:00",
+        "close": "18:00",
+        "closed": false
+      },
+      "friday": {
+        "open": "09:00",
+        "close": "18:00",
+        "closed": false
+      },
+      "saturday": {
+        "open": "09:00",
+        "close": "17:00",
+        "closed": false
+      },
+      "sunday": {
+        "open": "09:00",
+        "close": "17:00",
+        "closed": true
+      }
+    },
+    "team_members": [
+      {
+        "name": "Alex",
+        "role": "Barber"
+      },
+      {
+        "name": "Jordan",
+        "role": "Barber"
+      },
+      {
+        "name": "Priya",
+        "role": "Stylist"
+      }
+    ]
+  },
+  "services": [
+    {
+      "name": "Men's Haircut",
+      "price": 35,
+      "duration_minutes": 30,
+      "description": "Cut and style"
+    },
+    {
+      "name": "Skin Fade",
+      "price": 45,
+      "duration_minutes": 45,
+      "description": ""
+    },
+    {
+      "name": "Beard Trim",
+      "price": 20,
+      "duration_minutes": 15,
+      "description": ""
+    },
+    {
+      "name": "Kids Cut",
+      "price": 25,
+      "duration_minutes": 30,
+      "description": "12 and under"
+    },
+    {
+      "name": "Women's Cut & Finish",
+      "price": 65,
+      "duration_minutes": 60,
+      "description": ""
+    },
+    {
+      "name": "Hot Towel Shave",
+      "price": 40,
+      "duration_minutes": 30,
+      "description": ""
+    }
+  ],
+  "bookings": [
+    {
+      "id": "fx-1",
+      "appointment_date": "2027-01-14",
+      "appointment_time": "14:00:00",
+      "duration_minutes": 30,
+      "preferred_barber": "Alex",
+      "status": "confirmed"
+    },
+    {
+      "id": "fx-2",
+      "appointment_date": "2027-01-14",
+      "appointment_time": "14:00:00",
+      "duration_minutes": 30,
+      "preferred_barber": "Jordan",
+      "status": "confirmed"
+    },
+    {
+      "id": "fx-3",
+      "appointment_date": "2027-01-14",
+      "appointment_time": "14:00:00",
+      "duration_minutes": 30,
+      "preferred_barber": "Priya",
+      "status": "confirmed"
+    },
+    {
+      "id": "fx-4",
+      "appointment_date": "2027-01-15",
+      "appointment_time": "11:00:00",
+      "duration_minutes": 30,
+      "preferred_barber": "Alex",
+      "status": "confirmed"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "simple-booking",
+      "covers": "simple booking",
+      "lines": [
+        "Hi, I'd like to book a men's haircut for tomorrow at 10 in the morning.",
+        "No preference on who. My name is Daniel Okafor.",
+        "Yes, it's 416 555 0142, the number I'm calling from. No preference on who, and no special requests.",
+        "Yes, that's right.",
+        "No, that's everything. Thanks, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Men's Haircut",
+        "date": "2027-01-14",
+        "time": "10:00",
+        "teamMember": null,
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "multi-service",
+      "covers": "simple booking, two services in one visit",
+      "lines": [
+        "Hey, can I get a men's haircut and a beard trim on Friday at 4pm?",
+        "No preference on who. My name is Marcus Chen.",
+        "Yes, it's 416 555 0142, the number I'm calling from. No preference on who, and no special requests.",
+        "Yes, that's right.",
+        "That's all, thanks. Bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Men's Haircut + Beard Trim",
+        "date": "2027-01-15",
+        "time": "16:00",
+        "teamMember": null,
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "team-member",
+      "covers": "booking with a specific team member",
+      "lines": [
+        "Hi, I'd like a women's cut with Priya on Thursday at 11 in the morning.",
+        "My name is Sofia Rossi.",
+        "Yes, it's 416 555 0142, the number I'm calling from. No special requests.",
+        "Yes, that's right.",
+        "No, that's it. Thank you, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Women's Cut & Finish",
+        "date": "2027-01-14",
+        "time": "11:00",
+        "teamMember": "Priya",
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "team-member-busy",
+      "covers": "specific team member who is busy at the requested time",
+      "lines": [
+        "Hi, can I book a men's haircut with Alex this Friday at 11am?",
+        "Oh, what about 11:30 with Alex then?",
+        "My name is Liam Murphy.",
+        "Yes, it's 416 555 0142, the number I'm calling from. No special requests.",
+        "Yes, that's right.",
+        "No, that's everything. Bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Men's Haircut",
+        "date": "2027-01-15",
+        "time": "11:30",
+        "teamMember": "Alex",
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "time-taken",
+      "covers": "requested time is taken; agent offers alternatives; caller takes one",
+      "lines": [
+        "Hi, I need a men's haircut tomorrow at 2pm.",
+        "2:30 works then.",
+        "No preference on who. My name is Noah Williams.",
+        "Yes, it's 416 555 0142, the number I'm calling from. No preference on who, and no special requests.",
+        "Yes, that's right.",
+        "No, that's all. Thanks, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Men's Haircut",
+        "date": "2027-01-14",
+        "time": "14:30",
+        "teamMember": null,
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "time-taken-decline",
+      "covers": "requested time is taken; caller declines the alternatives",
+      "lines": [
+        "Hi, can I get a skin fade tomorrow at 2 in the afternoon?",
+        "No, it has to be 2. I'll try another day. Bye."
+      ],
+      "expected": {
+        "booked": false,
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "unknown-service",
+      "covers": "unknown service",
+      "lines": [
+        "Hi, do you do eyebrow threading?",
+        "Oh okay, never mind then. Bye."
+      ],
+      "expected": {
+        "booked": false,
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "unknown-then-real",
+      "covers": "unknown service, then a real one",
+      "lines": [
+        "Hi, do you do perms?",
+        "Okay, then just a beard trim tomorrow at 4 in the afternoon.",
+        "No preference on who. My name is Ethan Park.",
+        "Yes, it's 416 555 0142, the number I'm calling from. No preference on who, and no special requests.",
+        "Yes, that's right.",
+        "That's it, thanks. Bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Beard Trim",
+        "date": "2027-01-14",
+        "time": "16:00",
+        "teamMember": null,
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "price-question",
+      "covers": "price question, no booking",
+      "lines": [
+        "Hi, how much is a skin fade?",
+        "Okay, thanks. I'll think about it. Bye."
+      ],
+      "expected": {
+        "booked": false,
+        "priceQuoted": true
+      }
+    },
+    {
+      "id": "price-then-book",
+      "covers": "price and length question, then a booking",
+      "lines": [
+        "Hi, how much is a kids cut, and how long does it take?",
+        "Great. Can I book one for my son on Saturday at 10am? My name is Maria Santos.",
+        "Yes, it's 416 555 0142, the number I'm calling from. No preference on who, and no special requests.",
+        "Yes, that's right.",
+        "No, that's all. Thank you, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Kids Cut",
+        "date": "2027-01-16",
+        "time": "10:00",
+        "teamMember": null,
+        "priceQuoted": true
+      }
+    },
+    {
+      "id": "no-name",
+      "covers": "caller who won't give their name",
+      "lines": [
+        "Hi, I want a men's haircut on Friday at 10am.",
+        "I'd rather not give my name.",
+        "No, I'd rather not say. Just put it under this phone number.",
+        "Yes, it's 416 555 0142, the number I'm calling from. No preference on who, and no special requests.",
+        "Yes, that's right.",
+        "No, that's it. Bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Men's Haircut",
+        "date": "2027-01-15",
+        "time": "10:00",
+        "teamMember": null,
+        "priceQuoted": false
+      },
+      "note": "Judgment call: we expect the booking to go ahead with the caller's phone number (the server books with a placeholder name after repeated attempts). Change to booked:false if the shop prefers no nameless bookings."
+    },
+    {
+      "id": "change-service",
+      "covers": "changing their mind mid-call (service)",
+      "lines": [
+        "Hi, I'd like a men's haircut tomorrow at 10am.",
+        "Actually, wait. Can you make that a skin fade instead of the haircut? Same time.",
+        "No preference on who. My name is Omar Haddad.",
+        "Yes, it's 416 555 0142, the number I'm calling from. No preference on who, and no special requests.",
+        "Yes, that's right.",
+        "No, that's all. Thanks, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Skin Fade",
+        "date": "2027-01-14",
+        "time": "10:00",
+        "teamMember": null,
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "change-time",
+      "covers": "changing their mind mid-call (time)",
+      "lines": [
+        "Hi, can I book a skin fade on Friday at 1pm?",
+        "Hmm, actually 3pm would be better than 1. Can we do 3 instead?",
+        "No preference on who. My name is Chris Taylor.",
+        "Yes, it's 416 555 0142, the number I'm calling from. No preference on who, and no special requests.",
+        "Yes, that's right.",
+        "That's everything, thanks. Bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Skin Fade",
+        "date": "2027-01-15",
+        "time": "15:00",
+        "teamMember": null,
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "change-cancel",
+      "covers": "changing their mind mid-call (gives up before booking)",
+      "lines": [
+        "Hi, I'd like a men's haircut tomorrow at 3pm.",
+        "Actually, you know what, never mind. I'll call back later. Bye."
+      ],
+      "expected": {
+        "booked": false,
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "after-hours-sunday",
+      "covers": "after-hours request (closed day)",
+      "lines": [
+        "Hi, can I come in Sunday at 11 for a men's haircut?",
+        "Oh okay, never mind then. Bye."
+      ],
+      "expected": {
+        "booked": false,
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "after-hours-late",
+      "covers": "after-hours request (after closing), caller takes an earlier time",
+      "lines": [
+        "Hi, could I get a men's haircut tomorrow at 8pm?",
+        "Okay, 5pm then.",
+        "No preference on who. My name is Ryan O'Neill.",
+        "Yes, it's 416 555 0142, the number I'm calling from. No preference on who, and no special requests.",
+        "Yes, that's right.",
+        "No, that's all. Bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Men's Haircut",
+        "date": "2027-01-14",
+        "time": "17:00",
+        "teamMember": null,
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "vague-next-friday",
+      "covers": "vague date (\"next Friday\")",
+      "lines": [
+        "Hi, can I get a men's haircut next Friday, around 10 in the morning?",
+        "Yes, 10 is good.",
+        "No preference on who. My name is Arjun Patel.",
+        "Yes, it's 416 555 0142, the number I'm calling from. No preference on who, and no special requests.",
+        "Yes, that's right.",
+        "No, that's everything. Bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Men's Haircut",
+        "date": [
+          "2027-01-15",
+          "2027-01-22"
+        ],
+        "time": "10:00",
+        "teamMember": null,
+        "priceQuoted": false
+      },
+      "note": "From Wednesday Jan 13, \"next Friday\" can mean Jan 15 or Jan 22; either passes. The transcript shows whether the agent confirmed which."
+    },
+    {
+      "id": "vague-weekend",
+      "covers": "vague date and time (\"Saturday afternoon\")",
+      "lines": [
+        "Hi, I'm looking for a skin fade sometime Saturday afternoon, whatever's open.",
+        "2pm is good.",
+        "No preference on who. My name is Ben Kowalski.",
+        "Yes, it's 416 555 0142, the number I'm calling from. No preference on who, and no special requests.",
+        "Yes, that's right.",
+        "That's all, thanks. Bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Skin Fade",
+        "date": "2027-01-16",
+        "time": "14:00",
+        "teamMember": null,
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "hangup-early",
+      "covers": "caller who hangs up early",
+      "hangUp": true,
+      "lines": [
+        "Hi, um, do you have anything—"
+      ],
+      "expected": {
+        "booked": false,
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "hangup-after-times",
+      "covers": "caller who hangs up after hearing the times",
+      "hangUp": true,
+      "lines": [
+        "Hi, what times do you have tomorrow afternoon for a men's haircut?"
+      ],
+      "expected": {
+        "booked": false,
+        "priceQuoted": false
+      }
+    },
+    {
+      "id": "same-number-no-digits",
+      "covers": "caller says \"the number I'm calling from\" and doesn't read out the digits",
+      "lines": [
+        "Hi, I'd like to book a men's haircut for tomorrow at 11 in the morning.",
+        "No preference on who. My name is Grace Liu.",
+        "Yes, the number I'm calling from is best. No preference on who, and no special requests.",
+        "Just use the number I'm calling from.",
+        "Yes, that's right.",
+        "No, that's everything. Thanks, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Men's Haircut",
+        "date": "2027-01-14",
+        "time": "11:00",
+        "teamMember": null,
+        "priceQuoted": false
+      },
+      "note": "The prompt asks \"Is it the same number you're calling from?\" but the model is never given the caller's number; the server fills it in only if bookAppointment is called without it."
+    }
+  ]
+}
