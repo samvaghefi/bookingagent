@@ -39,7 +39,7 @@ const FEATURES = [
   { area: 'AI receptionist', feature: 'Answers every call, day and night, and books into the schedule', owner: 'auto', team: 'auto', note: 'No call limit on any plan.' },
   { area: 'AI receptionist', feature: 'Checks live availability before offering a time; never double-books', owner: 'auto', team: 'auto', note: 'Hours, each team member\'s bookings, blocked time and Google Calendar busy times.' },
   { area: 'AI receptionist', feature: 'Callers can ask for a team member or "anyone"; only offers people who do that service', owner: 'auto', team: 'auto' },
-  { area: 'AI receptionist', feature: 'Tells callers prices and lengths from the shop\'s menu', owner: 'auto', team: 'auto' },
+  { area: 'AI receptionist', feature: 'Tells callers prices and lengths from the shop\'s menu', owner: 'auto', team: 'auto', note: 'Only when the caller asks.' },
   { area: 'AI receptionist', feature: 'Several services in one visit (lengths added up)', owner: 'auto', team: 'auto' },
   { area: 'AI receptionist', feature: 'Hangs up after saying goodbye, and on silent lines', owner: 'auto', team: 'auto' },
   { area: 'AI receptionist', feature: 'Turn call recording on or off', owner: 'yes', team: 'no', routes: ['PUT /api/business/recording'] },
@@ -101,6 +101,7 @@ const FEATURES = [
 
 // What changed, newest first. Add a line here with every feature or customer-facing fix.
 const CHANGES = [
+  { date: '2026-12-03', kind: 'fix', text: 'AI receptionist: "the number I\'m calling from" is enough to book (caller ID), right weekday for "next Friday"-style dates, prices only when asked', commit: '' },
   { date: '2026-12-01', kind: 'change', text: '"Powered by Bimbly" stays on every plan\'s booking page; no longer listed as a Solo plan feature (pricing pages too)', commit: '' },
   { date: '2026-12-01', kind: 'new', text: 'Admin console: this Features page', commit: 'db4d625' },
   { date: '2026-12-01', kind: 'new', text: 'AI hangs up after saying goodbye, and on silent lines', commit: '0175b46' },

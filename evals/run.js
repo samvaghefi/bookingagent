@@ -91,6 +91,7 @@ const MAX_TOOL_ROUNDS = 8; // per caller turn; more = stuck in a loop
 // --preview runs the test shop as a voice AI preview shop (server/aiPreview.js), so it gets
 // the preview prompt and webhook rules, exactly as a preview shop does in production.
 const PREVIEW = process.argv.includes('--preview');
+if (PREVIEW && !aiPreview.PREVIEW_EMAILS.length) { console.error('No shop is in preview (server/aiPreview.js PREVIEW_EMAILS is empty)'); process.exit(2); }
 function makeShop() {
   const services = SPEC.services.map(s => ({ ...s, is_active: true }));
   const bookings = SPEC.bookings.map(b => ({ ...b }));
@@ -166,10 +167,9 @@ async function book(u, call, log) {
   const current = stateOf(biz);
   const toolArgs = u.input && typeof u.input === 'object' ? u.input : {};
   const data = extractFromToolCall(toolArgs);
-  const preview = aiPreview.isAiPreview(biz);
-  if (preview) aiPreview.clearCallerPhoneAlias(data);
+  aiPreview.clearCallerPhoneAlias(data);
   const known = callTools.fillFromCall(data, await callMemory.confirmedSlot(call.id), call.callerNumber, await callMemory.callerDetails(call.id));
-  if (preview) aiPreview.clearCallerPhoneAlias(data);
+  aiPreview.clearCallerPhoneAlias(data);
 
   let incomplete = callTools.incompleteBookingMessage(data, known);
   if (incomplete) {
@@ -302,7 +302,7 @@ const sentences = text => text.split(/(?<=[.!?])\s+/).filter(Boolean);
 const TIME_RE = /\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:[ -](?:fifteen|thirty|forty-five))?\s*(?:a\.?m\.?|p\.?m\.?|o'clock|in the (?:morning|afternoon|evening))|\bnoon\b/i;
 const AVAIL_RE = /\b(available|open(?:ing|ings)?|free|spots?|slots?|we (?:can|could) (?:fit|get|do)|works for us|have (?:you|that|it))\b/i;
 const CHECKING_RE = /\b(let me|i'll check|i will check|one moment|checking|check (?:that|on|the|for|what))\b/i;
-const HOURS_RE = /\b(we(?:'re| are)? open\b|we close|close[sd]? at|opens? at|our hours|(?:we're|we are) closed|closed (?:on|every)|closed on|closing time)\b/i; // opening hours come from the prompt by design
+const HOURS_RE = /\b(we(?:'re| are)?(?: also)? open\b|we close|close[sd]? at|opens? at|our hours|(?:we're|we are) closed|closed (?:on|every)|closed on|closing time)\b/i; // opening hours come from the prompt by design
 const BOOKED_CLAIM_RE = /\b(you(?:'re| are) (?:all )?(?:booked|set|confirmed)|i(?:'ve| have) (?:booked|got you booked|put you down)|(?:your )?(?:booking|appointment) is (?:confirmed|booked|all set))\b/i;
 
 // Every "Friday, January 15" / "Friday the 15th" the agent says must be that weekday

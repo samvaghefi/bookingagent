@@ -15,7 +15,6 @@
 const { DateTime } = require('luxon');
 const availability = require('./availabilityService');
 const { spokenDuration, spokenPrice } = require('./vapiHelpers');
-const { isAiPreview } = require('./aiPreview');
 
 const { parseDate, parseTime, spokenTime, spokenDate, describeRanges, DEFAULT_TZ } = availability;
 
@@ -24,8 +23,8 @@ function todayLine(tz) {
   return `Today is ${now.toFormat('cccc, LLLL d, yyyy')} and it is ${now.toFormat('h:mm a')}.`;
 }
 
-// Voice AI preview shops (aiPreview.js): the next two weeks with their weekdays, so the model
-// looks dates up instead of working them out ("next Friday" was once booked on a Wednesday).
+// The next two weeks with their weekdays, so the model looks dates up instead of working them
+// out ("next Friday" was once booked on a Wednesday). The prompt tells it to use this list.
 const DATE_LIST_DAYS = 14;
 function upcomingDatesLine(tz) {
   const today = DateTime.now().setZone(tz).setLocale('en-US').startOf('day');
@@ -74,7 +73,7 @@ const REASONS = {
  */
 async function handleCheckAvailability(business, args = {}, { onAvailable } = {}) {
   const tz = business.timezone || DEFAULT_TZ;
-  const head = isAiPreview(business) ? `${todayLine(tz)} ${upcomingDatesLine(tz)}` : todayLine(tz);
+  const head = `${todayLine(tz)} ${upcomingDatesLine(tz)}`;
   const date = parseDate(args.date, tz);
   if (!date) {
     return `${head} I need the date as YYYY-MM-DD (for example ${DateTime.now().setZone(tz).plus({ days: 1 }).toISODate()}). Work out the date the caller means, then check again.`;

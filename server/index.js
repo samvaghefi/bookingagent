@@ -22,7 +22,7 @@ const { sendDueReminders, maybeScheduleReminder } = require('./reminderService')
 const { getTokensFromCode, createCalendarEvent, getPrimaryCalendarEmail } = require('./calendarService');
 const { bookedMessage, handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, fillFromCall } = require('./callTools');
 const { rememberAvailable, confirmedSlot, rememberCaller, callerDetails, countFailedBooking } = require('./callMemory');
-const { isAiPreview, clearCallerPhoneAlias } = require('./aiPreview');
+const { clearCallerPhoneAlias } = require('./aiPreview');
 const stripe = require('stripe')(
   process.env.TEST_MODE === 'true'
     ? process.env.STRIPE_TEST_SECRET_KEY
@@ -449,11 +449,10 @@ app.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => {
 
       // The model sometimes calls bookAppointment with no (or some) arguments and then
       // repeats the empty call. Fill gaps from what this call already confirmed.
-      // Preview shops (aiPreview.js): customerPhone "caller" = the number they're calling from
-      const preview = isAiPreview(business);
-      if (preview) clearCallerPhoneAlias(bookingData);
+      // customerPhone "caller" (no digits) = the number they're calling from (aiPreview.js)
+      clearCallerPhoneAlias(bookingData);
       const known = fillFromCall(bookingData, await confirmedSlot(callId), phoneNumber, await callerDetails(callId));
-      if (preview) clearCallerPhoneAlias(bookingData);
+      clearCallerPhoneAlias(bookingData);
 
       // Never save an incomplete booking
       let incomplete = incompleteBookingMessage(bookingData, known);
