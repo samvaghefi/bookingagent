@@ -112,6 +112,19 @@ const CALLER_TOOL = {
   get server() { return webhookServer(); },
 };
 
+// ── identifyCaller tool (voice AI preview only, server/aiPreview.js) ──────────
+// The server looks up the caller-ID number (never a number the caller says) and replies
+// whether a returning client has it and how to greet them. Attached to preview shops only.
+const IDENTIFY_TOOL = {
+  type: 'function',
+  function: {
+    name: 'identifyCaller',
+    description: "Find out if the caller is a returning client, from their caller ID. Call it once, right after the caller's first words, before you reply. The reply says how to greet them.",
+    parameters: { type: 'object', properties: {} },
+  },
+  get server() { return webhookServer(); },
+};
+
 // ── bookAppointment tool (made by code) ───────────────────────────────────────
 // Replaces the tool first made by hand in the Vapi dashboard (LEGACY_BOOKING_TOOL_ID),
 // which arrived empty on most calls. Same name, so the webhook doesn't change.
@@ -148,6 +161,7 @@ const toolIds = {
   [SERVICE_TOOL_NAME]: process.env.VAPI_SERVICE_TOOL_ID || null,
   saveCallerDetails: process.env.VAPI_CALLER_TOOL_ID || null,
   bookAppointment: process.env.VAPI_BOOKING_TOOL_ID || null,
+  identifyCaller: process.env.VAPI_IDENTIFY_TOOL_ID || null,
 };
 
 async function ensureTool(def) {
@@ -174,6 +188,14 @@ const ensureAvailabilityTool = () => ensureTool(AVAILABILITY_TOOL);
 const ensureServiceTool = () => ensureTool(SERVICE_TOOL);
 const ensureCallerTool = () => ensureTool(CALLER_TOOL);
 const ensureBookingTool = () => ensureTool(BOOKING_TOOL);
+const ensureIdentifyTool = () => ensureTool(IDENTIFY_TOOL);
+
+// Tool definitions a shop's assistant gets (the eval runner uses this too)
+function callToolDefs(business) {
+  const defs = [AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL];
+  if (require('./aiPreview').isAiPreview(business)) defs.unshift(IDENTIFY_TOOL);
+  return defs;
+}
 
 // Model config with the call tools attached: checkAvailability, lookupService,
 // saveCallerDetails and the code-made bookAppointment (replacing the old one).
@@ -192,9 +214,13 @@ const END_CALL_TOOL = { type: 'endCall' };
 // many seconds of silence. Vapi's default is 30.
 const SILENCE_TIMEOUT_SECONDS = 20;
 
-async function withCallTools(model) {
-  const wanted = [await ensureAvailabilityTool(), await ensureServiceTool(), await ensureCallerTool(), await ensureBookingTool()];
-  const current = (Array.isArray(model && model.toolIds) ? model.toolIds : []).filter(id => id !== LEGACY_BOOKING_TOOL_ID);
+// business decides the preview-only tools: identifyCaller is added for preview shops and
+// taken off every other assistant.
+async function withCallTools(model, business = null) {
+  const wanted = [];
+  for (const def of callToolDefs(business)) wanted.push(await ensureTool(def));
+  const identifyId = await ensureIdentifyTool();
+  const current = (Array.isArray(model && model.toolIds) ? model.toolIds : []).filter(id => id !== LEGACY_BOOKING_TOOL_ID && id !== identifyId);
   const inline = Array.isArray(model && model.tools) ? model.tools : [];
   return {
     ...(model || {}),
@@ -314,7 +340,7 @@ async function createVapiAssistant(business, { services = [], businessHours = nu
     if (sysMsgIndex >= 0) {
       updatedMessages[sysMsgIndex] = { ...messages[sysMsgIndex], content: systemPrompt };
     }
-    newConfig.model = await withCallTools({ ...newConfig.model, messages: updatedMessages });
+    newConfig.model = await withCallTools({ ...newConfig.model, messages: updatedMessages }, business);
   }
 
   // 5. Create the assistant
@@ -418,7 +444,7 @@ async function rebuildAndPatchVapiPrompt(business, services) {
     updatedMessages.push({ role: 'system', content: systemPrompt });
   }
 
-  const model = await withCallTools({ ...current.model, messages: updatedMessages });
+  const model = await withCallTools({ ...current.model, messages: updatedMessages }, business);
   try {
     await axios.patch(
       `${VAPI_BASE}/assistant/${assistantId}`,
@@ -436,7 +462,7 @@ async function rebuildAndPatchVapiPrompt(business, services) {
 // ensureTool() only creates missing tools. This also updates existing ones, so
 // description changes in code reach Vapi.
 async function syncToolDefinitions() {
-  for (const def of [AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL]) {
+  for (const def of [AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL, IDENTIFY_TOOL]) {
     const id = await ensureTool(def);
     await axios.patch(`${VAPI_BASE}/tool/${id}`, { function: def.function, server: def.server, ...(def.messages ? { messages: def.messages } : {}) },
       { headers: vapiHeaders(), timeout: 15000 }).catch(err => { throw new Error(vapiError(err)); });
@@ -444,4 +470,4 @@ async function syncToolDefinitions() {
   console.log('Vapi tool definitions updated');
 }
 
-module.exports = { MODEL_MAX_TOKENS, SILENCE_TIMEOUT_SECONDS, withCallTools, webhookServer, createVapiAssistant, deleteVapiAssistant, buildSystemPrompt, rebuildAndPatchVapiPrompt, ensureAvailabilityTool, ensureServiceTool, syncToolDefinitions, attachPhoneNumber, greetingFor, AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL, LEGACY_BOOKING_TOOL_ID };
+module.exports = { IDENTIFY_TOOL, callToolDefs, MODEL_MAX_TOKENS, SILENCE_TIMEOUT_SECONDS, withCallTools, webhookServer, createVapiAssistant, deleteVapiAssistant, buildSystemPrompt, rebuildAndPatchVapiPrompt, ensureAvailabilityTool, ensureServiceTool, syncToolDefinitions, attachPhoneNumber, greetingFor, AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL, LEGACY_BOOKING_TOOL_ID };

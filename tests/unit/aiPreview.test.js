@@ -33,6 +33,21 @@ test('preview prompt: same as the main prompt when no preview runs, otherwise us
   expect(otherShop).toBe(buildSystemPrompt(shop('another@realshop.ca')));
 });
 
+test('current preview (Framar Salon): returning callers, in the preview prompt and tools only', () => {
+  expect(PREVIEW_EMAILS).toEqual(['demo@bimblyai.com']);
+  const { callToolDefs } = require('../../server/vapiService');
+  const names = b => callToolDefs(b).map(d => d.function.name);
+  expect(names(shop('demo@bimblyai.com'))).toContain('identifyCaller');
+  expect(names(shop('owner@realshop.ca'))).not.toContain('identifyCaller');
+  expect(names(null)).not.toContain('identifyCaller');
+  const framar = buildSystemPrompt(shop('demo@bimblyai.com'));
+  const other = buildSystemPrompt(shop('owner@realshop.ca'));
+  for (const line of ['call identifyCaller (once per call)', 'Never ask whether this is their first visit', 'use exactly the letters they said']) {
+    expect(framar).toContain(line);
+    expect(other).not.toContain(line);
+  }
+});
+
 test('every shop gets the 2026-12-03 Framar call fixes (rolled out 2026-12-04)', () => {
   const prompt = buildSystemPrompt(shop('owner@realshop.ca'));
   for (const line of [

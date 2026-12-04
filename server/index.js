@@ -20,7 +20,8 @@ const { extractFromToolCall, extractBookingInfo, findBusiness, saveBooking } = r
 const { sendCustomerSMS, sendOwnerEmail, sendWelcomeEmail, sendInternalSignupNotification, sendPaymentFailedEmail } = require('./notificationService');
 const { sendDueReminders, maybeScheduleReminder } = require('./reminderService');
 const { getTokensFromCode, createCalendarEvent, getPrimaryCalendarEmail } = require('./calendarService');
-const { bookedMessage, handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, fillFromCall } = require('./callTools');
+const { bookedMessage, handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, fillFromCall, identifyCallerReply } = require('./callTools');
+const { callerOnFile } = require('./clientService');
 const { rememberAvailable, confirmedSlot, rememberCaller, callerDetails, countFailedBooking } = require('./callMemory');
 const { clearCallerPhoneAlias } = require('./aiPreview');
 const stripe = require('stripe')(
@@ -413,6 +414,14 @@ app.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => {
           result = "I couldn't check the schedule just now. Tell the caller you'll book their preferred time and the shop will text to confirm, then call bookAppointment.";
         }
         console.log('📅 checkAvailability', JSON.stringify(args), '→', result);
+        results.push({ toolCallId: tc.id, result });
+      }
+
+      // identifyCaller (voice AI preview): returning client? From caller ID only, never a spoken number
+      for (const tc of toolCalls.filter(t => t.function?.name === 'identifyCaller')) {
+        const onFile = await callerOnFile(business, phoneNumber);
+        const result = identifyCallerReply(onFile, business.timezone || undefined);
+        console.log('🪪 identifyCaller →', onFile.kind);
         results.push({ toolCallId: tc.id, result });
       }
 

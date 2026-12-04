@@ -76,6 +76,7 @@ const callTools = require('../server/callTools');
 const callMemory = require('../server/callMemory');
 const { extractFromToolCall } = require('../server/bookingService');
 const aiPreview = require('../server/aiPreview');
+const clientService = require('../server/clientService');
 armed = true;
 
 const Anthropic = require('@anthropic-ai/sdk');
@@ -124,11 +125,9 @@ function systemPromptFor(shop) {
   return prompt.replace(/\{\{"now" \| date:[^}]*\}\}/g, NOW.setLocale('en-US').toFormat('cccc, LLLL d, yyyy, h:mm a'));
 }
 const toAnthropic = def => ({ name: def.function.name, description: def.function.description, input_schema: def.function.parameters });
-const TOOLS = [
-  toAnthropic(vapi.AVAILABILITY_TOOL),
-  toAnthropic(vapi.SERVICE_TOOL),
-  toAnthropic(vapi.CALLER_TOOL),
-  toAnthropic(vapi.BOOKING_TOOL),
+// The tools this shop's assistant gets (preview shops also get identifyCaller)
+const toolsFor = business => [
+  ...vapi.callToolDefs(business).map(toAnthropic),
   // Vapi's built-in endCall tool (type 'endCall'); Vapi supplies its own definition, this approximates it.
   { name: 'endCall', description: 'End the call (hang up). Use only after you have said goodbye.', input_schema: { type: 'object', properties: {} } },
 ];
@@ -138,6 +137,14 @@ async function answerToolCalls(uses, call, log) {
   const results = {};
   const args = u => (u.input && typeof u.input === 'object' ? u.input : {});
   const biz = call.business;
+
+  // identifyCaller: the scenario's records for the caller-ID number stand in for the database
+  for (const u of uses.filter(t => t.name === 'identifyCaller')) {
+    const onFile = clientService.phoneKey(call.callerNumber).length < 7
+      ? { kind: 'hidden' }
+      : clientService.callerOnFileFrom({ ...(call.onFile || {}), today: NOW.toISODate() });
+    results[u.id] = callTools.identifyCallerReply(onFile, biz.timezone);
+  }
 
   for (const u of uses.filter(t => t.name === 'checkAvailability')) {
     let r;
@@ -219,7 +226,14 @@ async function playScenario(sc, trial) {
   const shop = makeShop();
   const state = { ...shop, saved: [] };
   calendars.set(shop.business, state);
-  const call = { id: `eval-${sc.id}-${trial}-${Date.now()}`, callerNumber: SPEC.callerNumber, business: shop.business };
+  // A scenario can give its own caller ID (null = hidden number) and records on file for it
+  const callerNumber = 'callerNumber' in sc ? sc.callerNumber : SPEC.callerNumber;
+  const onFile = sc.onFile ? {
+    clients: (sc.onFile.clients || []).map((c, i) => ({ id: `fc-${i}`, phone: callerNumber, created_at: `2026-0${i + 1}-01`, ...c })),
+    bookings: (sc.onFile.bookings || []).map((b, i) => ({ id: `fb-${i}`, customer_phone: callerNumber, status: 'completed', ...b })),
+  } : null;
+  const call = { id: `eval-${sc.id}-${trial}-${Date.now()}`, callerNumber, onFile, business: shop.business };
+  const TOOLS = toolsFor(shop.business);
   const system = systemPromptFor(shop);
   const log = [];
   const usage = { in: 0, out: 0, cacheWrite: 0, cacheRead: 0 };
@@ -378,12 +392,13 @@ function score(sc, run) {
 
   // grounded: nothing about availability, prices or "you're booked" said before the tool that knows
   const violations = [];
-  let availChecked = false, bookedOk = false;
+  let availChecked = false, bookedOk = false, datesKnown = false;
   const pricesKnown = new Set();
   let pricedFromLookup = false;
   for (const e of run.log) {
     if (e.type === 'tool') {
       if (e.name === 'checkAvailability') availChecked = true;
+      if (e.name === 'identifyCaller') datesKnown = true; // its reply carries the same date list
       if (e.name === 'lookupService') amounts(String(e.result)).forEach(n => pricesKnown.add(n));
       if (e.name === 'bookAppointment' && /^(BOOKED|ALREADY BOOKED)/.test(String(e.result))) bookedOk = true;
       continue;
@@ -393,7 +408,7 @@ function score(sc, run) {
       if (!availChecked && TIME_RE.test(s) && AVAIL_RE.test(s) && !CHECKING_RE.test(s) && !HOURS_RE.test(s)) {
         violations.push(`availability stated before any checkAvailability: "${s}"`);
       }
-      if (!availChecked && SPECIFIC_DATE_RE.test(s)) violations.push(`date said before any checkAvailability: "${s}"`);
+      if (!availChecked && !datesKnown && SPECIFIC_DATE_RE.test(s)) violations.push(`date said before any checkAvailability: "${s}"`);
       if (!bookedOk && BOOKED_CLAIM_RE.test(s)) violations.push(`said booked before bookAppointment confirmed: "${s}"`);
       for (const n of amounts(s)) {
         if (pricesKnown.has(n)) pricedFromLookup = true;
@@ -429,6 +444,31 @@ function score(sc, run) {
   checks.phoneOnce = phoneAsks.length <= 1;
   if (!checks.phoneOnce) why.push(`asked for the phone number ${phoneAsks.length} times: ${phoneAsks.map(e => `"${e.text.slice(0, 90)}"`).join(' / ')}`);
 
+  // caller ID (returning callers): greeted by first name, booked under the right name,
+  // never asked for a name it already had, never said what's on file
+  const agentLines = run.log.filter(e => e.type === 'agent').map(e => e.text);
+  const callerIdWhy = [];
+  if (exp.greets) {
+    const re = new RegExp(`\\b(speaking (?:with|to)|is this|am i talking (?:with|to))\\s+${exp.greets}\\b`, 'i');
+    if (!agentLines.some(t => re.test(t))) callerIdWhy.push(`never asked "Am I speaking with ${exp.greets}?"`);
+  }
+  if (exp.noGreeting && agentLines.some(t => /\b(speaking (?:with|to)|am i talking (?:with|to))\s+[A-Z]/.test(t))) callerIdWhy.push('greeted the caller by a name on file it should not have used');
+  if (exp.noNameAsk) {
+    const asks = agentLines.filter(t => sentences(t).some(x => x.includes('?') && /\b(your|full|last|first) name\b|\bname,? please\b|who am i speaking/i.test(x)));
+    if (asks.length) callerIdWhy.push(`asked for a name it already had: "${asks[0].slice(0, 90)}"`);
+  }
+  for (const word of exp.neverSays || []) {
+    const hit = agentLines.find(t => new RegExp(`\\b${word}\\b`, 'i').test(t));
+    if (hit) callerIdWhy.push(`said "${word}" (on file, must not be shared): "${hit.slice(0, 90)}"`);
+  }
+  if (exp.customerName && b) {
+    const ok = exp.exactName ? b.customer_name === exp.customerName : clientService.sameName(b.customer_name, exp.customerName);
+    if (!ok) callerIdWhy.push(`booked under "${b.customer_name}", expected "${exp.customerName}"`);
+  }
+  const usesCallerId = exp.greets || exp.noGreeting || exp.noNameAsk || exp.neverSays || exp.customerName;
+  checks.callerId = usesCallerId ? callerIdWhy.length === 0 : null;
+  why.push(...callerIdWhy);
+
   // no duplicates: at most one booking saved on the call
   checks.noDupes = saved.length <= 1;
   if (!checks.noDupes) why.push(`${saved.length} bookings saved on one call: ${saved.map(x => `${x.service} ${x.appointment_date} ${x.appointment_time.slice(0, 5)}`).join('; ')}`);
@@ -443,7 +483,7 @@ function score(sc, run) {
 }
 
 // ── 9. Report ─────────────────────────────────────────────────────────────────
-const COLS = [['outcome', 'Outcome'], ['service', 'Service'], ['datetime', 'Date/time'], ['team', 'Team'], ['price', 'Price'], ['grounded', 'Grounded'], ['dates', 'Dates'], ['phoneOnce', 'Phone ask'], ['cleanEnd', 'Hang-up'], ['noDupes', 'No dupes']];
+const COLS = [['outcome', 'Outcome'], ['service', 'Service'], ['datetime', 'Date/time'], ['team', 'Team'], ['price', 'Price'], ['grounded', 'Grounded'], ['dates', 'Dates'], ['phoneOnce', 'Phone ask'], ['cleanEnd', 'Hang-up'], ['noDupes', 'No dupes'], ['callerId', 'Caller ID']];
 const mark = v => (v === null ? '–' : v ? 'PASS' : 'FAIL');
 
 function transcript(run) {
@@ -481,7 +521,8 @@ async function main() {
   const only = opt('only') ? opt('only').split(',') : null;
   const trials = Math.max(1, Number(opt('trials')) || 1);
   const concurrency = Math.max(1, Number(opt('concurrency')) || 4);
-  const scenarios = SPEC.scenarios.filter(s => !only || only.includes(s.id));
+  // previewOnly scenarios test a preview feature (e.g. identifyCaller): only with --preview
+  const scenarios = SPEC.scenarios.filter(s => (!only || only.includes(s.id)) && (PREVIEW || !s.previewOnly));
   if (!scenarios.length) { console.error('No scenarios match --only'); process.exit(2); }
   if (!process.env.ANTHROPIC_API_KEY) { console.error('ANTHROPIC_API_KEY is not set (add it to .env or the environment)'); process.exit(2); }
 

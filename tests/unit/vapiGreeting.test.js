@@ -13,7 +13,7 @@ const TEMPLATE = {
 function load() {
   jest.resetModules();
   jest.doMock('axios', () => ({
-    get: jest.fn(url => Promise.resolve({ data: url.includes('/tool') ? [{ id: '97f86d72-3fc7-44bd-82f1-9b76b270023e', function: { name: 'bookAppointment' } }, { id: 'tool_avail', function: { name: 'checkAvailability' } }, { id: 'tool_service', function: { name: 'lookupService' } }, { id: 'tool_caller', function: { name: 'saveCallerDetails' } }, { id: 'tool_booking', function: { name: 'bookAppointment' } }] : TEMPLATE })),
+    get: jest.fn(url => Promise.resolve({ data: url.includes('/tool') ? [{ id: '97f86d72-3fc7-44bd-82f1-9b76b270023e', function: { name: 'bookAppointment' } }, { id: 'tool_avail', function: { name: 'checkAvailability' } }, { id: 'tool_service', function: { name: 'lookupService' } }, { id: 'tool_caller', function: { name: 'saveCallerDetails' } }, { id: 'tool_booking', function: { name: 'bookAppointment' } }, { id: 'tool_identify', function: { name: 'identifyCaller' } }] : TEMPLATE })),
     post: jest.fn().mockResolvedValue({ data: { id: 'asst_new' } }),
     patch: jest.fn().mockResolvedValue({ data: {} }),
   }));
@@ -22,6 +22,7 @@ function load() {
   delete process.env.VAPI_SERVICE_TOOL_ID;
   delete process.env.VAPI_CALLER_TOOL_ID;
   delete process.env.VAPI_BOOKING_TOOL_ID;
+  delete process.env.VAPI_IDENTIFY_TOOL_ID;
   jest.spyOn(console, 'log').mockImplementation(() => {});
   return { axios: require('axios'), vapi: require('../../server/vapiService') };
 }
@@ -90,4 +91,16 @@ test('endCall is added once and other inline tools are kept', async () => {
   const other = { type: 'transferCall' };
   const m = await vapi.withCallTools({ toolIds: [], tools: [other, { type: 'endCall' }] });
   expect(m.tools).toEqual([other, { type: 'endCall' }]);
+});
+
+test('identifyCaller is attached to preview shops only, and taken off every other assistant', async () => {
+  const { vapi } = load();
+  const { PREVIEW_EMAILS } = require('../../server/aiPreview');
+  const other = await vapi.withCallTools({ toolIds: ['tool_identify', 'tool_other'] }, { email: 'owner@realshop.ca' });
+  expect(other.toolIds).not.toContain('tool_identify');
+  expect(other.toolIds).toEqual(expect.arrayContaining(['tool_other', 'tool_avail', 'tool_service', 'tool_caller', 'tool_booking']));
+  if (PREVIEW_EMAILS.length) {
+    const preview = await vapi.withCallTools({ toolIds: ['tool_other'] }, { email: PREVIEW_EMAILS[0] });
+    expect(preview.toolIds).toContain('tool_identify');
+  }
 });

@@ -328,4 +328,36 @@ async function handleLookupService(business, args = {}) {
   return lookupServiceReply(services, args.service || args.name || args.query);
 }
 
-module.exports = { upcomingDatesLine, bookedMessage, handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, lookupServiceReply, fillFromCall };
+// ── identifyCaller: is this a returning client? (voice AI preview, server/aiPreview.js) ──
+// Built from clientService.callerOnFile(). Decided with the user 2026-12-04: recognise from
+// caller ID only; confirm, never reveal (first name only, nothing else on file); a shared
+// phone → ask who the appointment is for, never list names; hidden number → new caller.
+// The model often answers straight after this lookup, before any checkAvailability, and then
+// worked dates out in its head ("tomorrow is Thursday, January 14th": evals after-hours-late,
+// 4/5 on 2026-12-04). So this reply starts with the same date list checkAvailability gives,
+// and ends by sending it on to checkAvailability for any time.
+const IDENTIFY_NEXT = "Now carry on with what the caller asked, following your usual rules: if they mentioned a day or time, call checkAvailability before you say whether a time is free.";
+function identifyCallerReply(onFile, tz = DEFAULT_TZ) {
+  return `${todayLine(tz)} ${upcomingDatesLine(tz)} ${identifyCallerCore(onFile)} ${IDENTIFY_NEXT}`;
+}
+function identifyCallerCore(onFile) {
+  const asNew = 'Ask for their name as usual. Never say or hint at anything the shop has on file.';
+  if (!onFile || onFile.kind === 'hidden') return `No caller ID on this call, so treat them as a new caller. ${asNew}`;
+  if (onFile.kind === 'unknown') return `The client list couldn't be checked just now, so treat them as a new caller. ${asNew}`;
+  if (onFile.kind === 'several') {
+    return `Several clients share this phone number. Don't say any names. Ask who the appointment is for and get their full name as usual, then call saveCallerDetails. ${asNew}`;
+  }
+  if (onFile.kind === 'one') {
+    const full = String(onFile.name || '').trim().replace(/\s+/g, ' ');
+    const first = full.split(' ')[0];
+    return [
+      `A returning client has this phone number. Their first name is ${first}; the full name on file is "${full}".`,
+      `Ask "Am I speaking with ${first}?" using the first name only. Never say their last name or anything else about them or their visits, even if they ask what's on file.`,
+      `If they say yes: call saveCallerDetails with customerName "${full}" and don't ask for their name again (if they spell or correct it, use their version). If the appointment is for someone else, ask that person's full name.`,
+      `If they say no, or someone else is calling: say "No problem", ask for their full name as usual, and don't mention ${first} again.`,
+    ].join(' ');
+  }
+  return `This number has no past visits on file, so treat them as a new caller. ${asNew}`;
+}
+
+module.exports = { identifyCallerReply, upcomingDatesLine, bookedMessage, handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, lookupServiceReply, fillFromCall };

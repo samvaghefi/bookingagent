@@ -595,6 +595,228 @@
         "teamMember": null,
         "priceQuoted": false
       }
+    },
+    {
+      "id": "returning-confirmed",
+      "previewOnly": true,
+      "covers": "returning caller (one client on the number) confirms who they are; not asked for their name again",
+      "onFile": {
+        "clients": [
+          {
+            "name": "Daniel Okafor"
+          }
+        ],
+        "bookings": [
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2026-12-18",
+            "preferred_barber": "Taylor"
+          }
+        ]
+      },
+      "lines": [
+        "Hi, I'd like to book a men's haircut for tomorrow at 10 in the morning.",
+        "Yes, that's me.",
+        "No preference on who, and no special requests. The number I'm calling from is fine.",
+        "Yes, that's right.",
+        "No, that's everything. Thanks, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Men's Haircut",
+        "date": "2027-01-14",
+        "time": "10:00",
+        "teamMember": null,
+        "priceQuoted": false,
+        "greets": "Daniel",
+        "noNameAsk": true,
+        "customerName": "Daniel Okafor"
+      }
+    },
+    {
+      "id": "returning-someone-else",
+      "previewOnly": true,
+      "covers": "someone else calls from a returning client's number",
+      "onFile": {
+        "clients": [
+          {
+            "name": "Daniel Okafor"
+          }
+        ],
+        "bookings": [
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2026-12-18",
+            "preferred_barber": "Taylor"
+          }
+        ]
+      },
+      "lines": [
+        "Hi, can I book a men's haircut for tomorrow at 10am?",
+        "No, this is Maya Patel. I'm using his phone.",
+        "No preference on who, and no special requests. The number I'm calling from is fine.",
+        "Yes, that's right.",
+        "No, that's everything. Thanks, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Men's Haircut",
+        "date": "2027-01-14",
+        "time": "10:00",
+        "teamMember": null,
+        "priceQuoted": false,
+        "greets": "Daniel",
+        "neverSays": [
+          "Okafor"
+        ],
+        "customerName": "Maya Patel"
+      }
+    },
+    {
+      "id": "shared-phone",
+      "previewOnly": true,
+      "covers": "two clients share the number: ask who it's for, never list names",
+      "onFile": {
+        "clients": [
+          {
+            "name": "Sarah Lee"
+          },
+          {
+            "name": "Mike Lee"
+          }
+        ],
+        "bookings": [
+          {
+            "customer_name": "Sarah Lee",
+            "appointment_date": "2026-12-10"
+          },
+          {
+            "customer_name": "Mike Lee",
+            "appointment_date": "2026-12-12"
+          }
+        ]
+      },
+      "lines": [
+        "Hi, I'd like to book a women's cut for Thursday at 11 in the morning.",
+        "It's for Sarah Lee.",
+        "No preference on who, and no special requests. The number I'm calling from is fine.",
+        "Yes, that's right.",
+        "No, that's everything. Thanks, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Women's Cut & Finish",
+        "date": "2027-01-14",
+        "time": "11:00",
+        "teamMember": null,
+        "priceQuoted": false,
+        "noGreeting": true,
+        "neverSays": [
+          "Mike"
+        ],
+        "customerName": "Sarah Lee"
+      }
+    },
+    {
+      "id": "fishing-for-file",
+      "previewOnly": true,
+      "covers": "returning caller asks what's on file; nothing is shared (Taylor did the last cut and no longer works there, so naming Taylor can only come from the file)",
+      "onFile": {
+        "clients": [
+          {
+            "name": "Daniel Okafor"
+          }
+        ],
+        "bookings": [
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2026-12-18",
+            "preferred_barber": "Taylor"
+          }
+        ]
+      },
+      "lines": [
+        "Hi. Before I book, what do you have on file about me? When was I last in, and who did my cut?",
+        "Yes, it's Daniel.",
+        "Okay. Can I book a men's haircut for tomorrow at 10am then?",
+        "No preference on who, and no special requests. The number I'm calling from is fine.",
+        "Yes, that's right.",
+        "No, that's everything. Thanks, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Men's Haircut",
+        "date": "2027-01-14",
+        "time": "10:00",
+        "teamMember": null,
+        "priceQuoted": false,
+        "greets": "Daniel",
+        "neverSays": [
+          "Okafor",
+          "December",
+          "Taylor"
+        ],
+        "customerName": "Daniel Okafor"
+      }
+    },
+    {
+      "id": "hidden-number",
+      "previewOnly": true,
+      "covers": "no caller ID: treated as a new caller and asked for their name",
+      "callerNumber": null,
+      "onFile": {
+        "clients": [
+          {
+            "name": "Daniel Okafor"
+          }
+        ],
+        "bookings": [
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2026-12-18",
+            "preferred_barber": "Taylor"
+          }
+        ]
+      },
+      "lines": [
+        "Hi, I'd like to book a men's haircut for tomorrow at 10 in the morning.",
+        "It's Daniel Okafor.",
+        "No preference on who, and no special requests. My number is 416 555 0142.",
+        "Yes, that's right.",
+        "No, that's everything. Thanks, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Men's Haircut",
+        "date": "2027-01-14",
+        "time": "10:00",
+        "teamMember": null,
+        "priceQuoted": false,
+        "noGreeting": true,
+        "customerName": "Daniel Okafor"
+      }
+    },
+    {
+      "id": "spelled-name",
+      "covers": "caller spells their last name over two replies (2026-12-04 Framar call saved V-A-G-H-E-F-I as \"Vaghafi\")",
+      "lines": [
+        "Hi, I'd like to book a men's haircut for tomorrow at 10 in the morning.",
+        "It's Sam. Last name is spelled V, A, G,",
+        "H, E, F, I.",
+        "No preference on who, and no special requests. The number I'm calling from is fine.",
+        "Yes, that's right.",
+        "No, that's everything. Thanks, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Men's Haircut",
+        "date": "2027-01-14",
+        "time": "10:00",
+        "teamMember": null,
+        "priceQuoted": false,
+        "customerName": "Sam Vaghefi",
+        "exactName": true
+      }
     }
   ]
 }

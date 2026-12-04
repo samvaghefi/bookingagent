@@ -181,4 +181,46 @@ async function isReturningCustomer(business, { name, phone }) {
   }
 }
 
-module.exports = { phoneKey, toE164, phoneVariants, ensureClient, sameName, bookingsByClient, statsByClient, hasPastVisit, isReturningCustomer };
+// ── Who is calling? (voice AI caller recognition, from caller ID only) ─────────
+// Pure. clients/bookings = everything on file for the caller's phone. Returns
+//   { kind: 'new' }                      nobody with a past visit on this number
+//   { kind: 'one', name }                exactly one person with a past visit (name on file)
+//   { kind: 'several', count }           a shared phone: two or more such people
+// Names come from client rows first, then booking names that match no client.
+function callerOnFileFrom({ clients, bookings, today }) {
+  const people = [];
+  const add = name => {
+    const clean = String(name || '').trim();
+    if (!clean || PLACEHOLDER_NAME.test(clean)) return;
+    if (people.some(p => sameName(p, clean))) return;
+    people.push(clean);
+  };
+  (clients || []).forEach(c => add(c.name));
+  (bookings || []).forEach(b => add(b.customer_name));
+  const returning = people.filter(name => hasPastVisit({ name, clients, bookings, today }));
+  if (!returning.length) return { kind: 'new' };
+  if (returning.length === 1) return { kind: 'one', name: returning[0] };
+  return { kind: 'several', count: returning.length };
+}
+
+// The same, read from the database. { kind: 'hidden' } when there's no usable caller ID;
+// { kind: 'unknown' } when the lookup failed. Never throws.
+async function callerOnFile(business, phone) {
+  const businessId = business && business.id;
+  if (!businessId || phoneKey(phone).length < 7) return { kind: 'hidden' };
+  try {
+    const variants = phoneVariants(phone);
+    const [cl, bk] = await Promise.all([
+      supabase.from('clients').select('id, name, phone, created_at').eq('business_id', businessId).in('phone', variants),
+      supabase.from('bookings').select('id, customer_name, customer_phone, appointment_date, status').eq('business_id', businessId).in('customer_phone', variants),
+    ]);
+    if (cl.error) throw cl.error;
+    if (bk.error) throw bk.error;
+    return callerOnFileFrom({ clients: cl.data || [], bookings: bk.data || [], today: shopToday(business) });
+  } catch (err) {
+    console.warn('⚠️  Caller lookup failed (non-blocking):', err.message);
+    return { kind: 'unknown' };
+  }
+}
+
+module.exports = { phoneKey, toE164, phoneVariants, ensureClient, sameName, bookingsByClient, statsByClient, hasPastVisit, isReturningCustomer, callerOnFileFrom, callerOnFile, shopToday };

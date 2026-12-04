@@ -347,3 +347,22 @@ describe('replies that keep the booking on track', () => {
     expect(booking).toMatchObject({ name: 'Dave Smith', customerPhone: '+14165550199', date: '2026-11-28', time: '11:00', service: slot.service, preferredBarber: 'Jason Lee' });
   });
 });
+
+describe('identifyCaller replies (returning callers)', () => {
+  const { identifyCallerReply } = require('../../server/callTools');
+  test('one returning client: ask by first name, never the last name or anything on file', () => {
+    const r = identifyCallerReply({ kind: 'one', name: 'Sarah Lee' });
+    expect(r).toContain('"Am I speaking with Sarah?"');
+    expect(r).toContain('customerName "Sarah Lee"');
+    expect(r).toMatch(/Never say their last name or anything else/);
+  });
+  test('shared phone: no names at all', () => {
+    const r = identifyCallerReply({ kind: 'several', count: 2 });
+    expect(r).toMatch(/Don't say any names/);
+    expect(r).toMatch(/Ask who the appointment is for/);
+  });
+  test('hidden number, lookup failed, or new: treat as a new caller', () => {
+    for (const kind of ['hidden', 'unknown', 'new']) expect(identifyCallerReply({ kind })).toMatch(/new caller/);
+    expect(identifyCallerReply(null)).toMatch(/new caller/);
+  });
+});

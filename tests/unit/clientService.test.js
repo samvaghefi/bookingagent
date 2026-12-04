@@ -209,3 +209,31 @@ describe('isReturningCustomer', () => {
     expect(await isReturningCustomer(biz, { name: 'Sarah Lee', phone: '+16475551234' })).toBeNull();
   });
 });
+
+describe('callerOnFileFrom (who is calling, from caller ID)', () => {
+  const { callerOnFileFrom } = require('../../server/clientService');
+  const today = '2026-12-04';
+  const bk = (name, date, status = 'completed') => ({ customer_name: name, customer_phone: '+16475551234', appointment_date: date, status });
+  const cl = (id, name, created_at) => ({ id, name, phone: '+16475551234', created_at });
+
+  test('nothing on file → new', () => {
+    expect(callerOnFileFrom({ clients: [], bookings: [], today })).toEqual({ kind: 'new' });
+  });
+  test('one person with a past visit → their name', () => {
+    expect(callerOnFileFrom({ clients: [cl('c1', 'Sarah Lee', '2026-01-01')], bookings: [bk('Sarah Lee', '2026-11-01')], today })).toEqual({ kind: 'one', name: 'Sarah Lee' });
+  });
+  test('a client with only cancelled or upcoming bookings is not "returning"', () => {
+    expect(callerOnFileFrom({ clients: [cl('c1', 'Sarah Lee', '2026-01-01')], bookings: [bk('Sarah Lee', '2026-11-01', 'cancelled'), bk('Sarah Lee', '2026-12-20', 'confirmed')], today })).toEqual({ kind: 'new' });
+  });
+  test('two people with past visits on one phone → several, no names', () => {
+    const r = callerOnFileFrom({ clients: [cl('c1', 'Sarah Lee', '2026-01-01'), cl('c2', 'Mike Lee', '2026-02-01')], bookings: [bk('Sarah Lee', '2026-11-01'), bk('Mike Lee', '2026-11-02')], today });
+    expect(r).toEqual({ kind: 'several', count: 2 });
+  });
+  test('shared phone where only one person has visited → that person', () => {
+    const r = callerOnFileFrom({ clients: [cl('c1', 'Sarah Lee', '2026-01-01'), cl('c2', 'Mike Lee', '2026-02-01')], bookings: [bk('Mike Lee', '2026-11-02')], today });
+    expect(r).toEqual({ kind: 'one', name: 'Mike Lee' });
+  });
+  test('"Sam" and "Sam Smith" are one person; the placeholder name is never used', () => {
+    expect(callerOnFileFrom({ clients: [cl('c1', 'Sam Smith', '2026-01-01')], bookings: [bk('Sam', '2026-11-01'), bk('Phone caller (name not given)', '2026-11-03')], today })).toEqual({ kind: 'one', name: 'Sam Smith' });
+  });
+});
