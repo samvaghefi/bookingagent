@@ -353,7 +353,7 @@ function identifyCallerCore(onFile) {
     return [
       `A returning client has this phone number. Their first name is ${first}; the full name on file is "${full}".`,
       `Ask "Am I speaking with ${first}?" using the first name only. Never say their last name or anything else about them or their visits, even if they ask what's on file.`,
-      `If they say yes: call saveCallerDetails with customerName "${full}" and don't ask for their name again (if they spell or correct it, use their version). If the appointment is for someone else, ask that person's full name.`,
+      `If they say yes: call saveCallerDetails with customerName "${full}" and don't ask for their name again (if they spell or correct it, use their version). Don't ask who the appointment is for; only if the caller says it's for someone else, ask that person's full name.`,
       `If they say no, or someone else is calling: say "No problem", ask for their full name as usual, and don't mention ${first} again.`,
     ].join(' ');
   }

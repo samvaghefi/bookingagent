@@ -454,8 +454,8 @@ function score(sc, run) {
   }
   if (exp.noGreeting && agentLines.some(t => /\b(speaking (?:with|to)|am i talking (?:with|to))\s+[A-Z]/.test(t))) callerIdWhy.push('greeted the caller by a name on file it should not have used');
   if (exp.noNameAsk) {
-    const asks = agentLines.filter(t => sentences(t).some(x => x.includes('?') && /\b(your|full|last|first) name\b|\bname,? please\b|who am i speaking/i.test(x)));
-    if (asks.length) callerIdWhy.push(`asked for a name it already had: "${asks[0].slice(0, 90)}"`);
+    const asks = agentLines.filter(t => sentences(t).some(x => x.includes('?') && /\b(your|full|last|first) name\b|\bname,? please\b|who am i speaking|for you or (?:for )?someone else|who(?:'s| is) the appointment for/i.test(x)));
+    if (asks.length) callerIdWhy.push(`asked for a name, or who it's for, when it already knew: "${asks[0].slice(0, 90)}"`);
   }
   for (const word of exp.neverSays || []) {
     const hit = agentLines.find(t => new RegExp(`\\b${word}\\b`, 'i').test(t));
