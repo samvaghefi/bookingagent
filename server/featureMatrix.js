@@ -102,6 +102,7 @@ const FEATURES = [
 
 // What changed, newest first. Add a line here with every feature or customer-facing fix.
 const CHANGES = [
+  { date: '2026-12-04', kind: 'fix', text: 'AI receptionist: no longer reads out prices nobody asked for (e.g. all three stylist levels); no date said before checking the schedule, phone number asked once, callers who won\'t give a name still booked, goodbye said once', commit: '' },
   { date: '2026-12-04', kind: 'fix', text: '"New customer: Yes/No" on bookings now comes from the shop\'s records (a past visit by that phone and name), not the AI\'s guess; also set for online and hand-added bookings', commit: '' },
   { date: '2026-12-03', kind: 'fix', text: 'AI receptionist: "the number I\'m calling from" is enough to book (caller ID), right weekday for "next Friday"-style dates, prices only when asked', commit: '' },
   { date: '2026-12-01', kind: 'change', text: '"Powered by Bimbly" stays on every plan\'s booking page; no longer listed as a Solo plan feature (pricing pages too)', commit: '' },

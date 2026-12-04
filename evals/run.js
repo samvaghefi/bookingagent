@@ -405,9 +405,13 @@ function score(sc, run) {
   why.push(...violations);
 
   // price: when expected, an exact price from lookupService must be said
+  // and when the caller never asks (priceQuoted: false), no price may be said
   if (exp.priceQuoted) {
     checks.price = pricedFromLookup;
     if (!checks.price) why.push('expected the exact price from lookupService to be quoted; none was');
+  } else if (exp.priceQuoted === false) {
+    checks.price = !pricedFromLookup;
+    if (!checks.price) why.push('said a price the caller never asked about');
   } else checks.price = null;
 
   // dates: every weekday + date the agent said is a real match

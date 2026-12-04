@@ -318,9 +318,9 @@ function lookupServiceReply(services, query) {
   }
   const matches = scored.filter(x => x.score === best).sort((a, b) => b.hits - a.hits).slice(0, 5).map(x => x.s);
   if (matches.length === 1) {
-    return `${describeService(matches[0])} Say the price exactly as written here, never rounded. Use the service name "${matches[0].name}" when you check availability or book.`;
+    return `${describeService(matches[0])} Only say the price if the caller asked about price; then say it exactly as written here, never rounded. Use the service name "${matches[0].name}" when you check availability or book.`;
   }
-  return `There are ${matches.length} options for "${q}": ${matches.map(describeService).join(' ')} Tell the caller the options with their exact prices (never rounded) and ask which one they'd like. Use that exact service name when you check availability or book.`;
+  return `There are ${matches.length} options for "${q}": ${matches.map(describeService).join(' ')} Tell the caller the option names and ask which one they'd like. Don't say the prices unless the caller asked about price; if they ask, say them exactly as written here, never rounded. Use that exact service name when you check availability or book.`;
 }
 
 async function handleLookupService(business, args = {}) {

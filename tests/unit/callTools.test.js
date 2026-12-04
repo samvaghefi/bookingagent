@@ -333,9 +333,11 @@ describe('replies that keep the booking on track', () => {
     { name: "Men's Cut & Finish – Senior Stylist", price: 52, duration_minutes: 30 },
   ];
 
-  test('price replies say to read prices exactly', () => {
-    expect(lookupServiceReply(services, "men's haircut")).toMatch(/fifty-two dollars[\s\S]*exact prices \(never rounded\)/);
-    expect(lookupServiceReply(services, 'senior stylist cut')).toMatch(/never rounded/);
+  test('price replies: prices only when the caller asked, then exactly', () => {
+    const levels = lookupServiceReply(services, "men's haircut");
+    expect(levels).toMatch(/fifty-two dollars[\s\S]*option names[\s\S]*Don't say the prices unless the caller asked about price[\s\S]*never rounded/);
+    expect(levels).not.toMatch(/with their exact prices/);
+    expect(lookupServiceReply(services, 'senior stylist cut')).toMatch(/Only say the price if the caller asked about price[\s\S]*never rounded/);
   });
 
   test('an empty bookAppointment is complete once the picked time was checked and the caller saved', () => {

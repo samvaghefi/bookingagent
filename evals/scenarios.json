@@ -96,6 +96,18 @@
       "price": 40,
       "duration_minutes": 30,
       "description": ""
+    },
+    {
+      "name": "Colour – Stylist",
+      "price": 90,
+      "duration_minutes": 90,
+      "description": ""
+    },
+    {
+      "name": "Colour – Senior Stylist",
+      "price": 115,
+      "duration_minutes": 90,
+      "description": ""
     }
   ],
   "bookings": [
@@ -563,6 +575,26 @@
         "priceQuoted": false
       },
       "note": "From Wednesday Jan 13, next Tuesday is Jan 19. Lines are the caller's words from the live call (shop-specific details changed)."
+    },
+    {
+      "id": "stylist-levels-no-price",
+      "covers": "service with several stylist levels, caller never asks the price (2026-12-04 Framar call read all three prices out)",
+      "lines": [
+        "Hi, I'd like to book a colour for Thursday at 11 in the morning.",
+        "My name is Nadia Haddad.",
+        "I'll go with the senior stylist.",
+        "Yes, the number I'm calling from is fine. No special requests.",
+        "Yes, that's right.",
+        "No, that's everything. Thanks, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Colour – Senior Stylist",
+        "date": "2027-01-14",
+        "time": "11:00",
+        "teamMember": null,
+        "priceQuoted": false
+      }
     }
   ]
 }

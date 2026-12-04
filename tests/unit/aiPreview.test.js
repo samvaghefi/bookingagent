@@ -33,19 +33,14 @@ test('preview prompt: same as the main prompt when no preview runs, otherwise us
   expect(otherShop).toBe(buildSystemPrompt(shop('another@realshop.ca')));
 });
 
-test('current preview (Framar Salon): the four call fixes are in the preview prompt only', () => {
-  expect(PREVIEW_EMAILS).toEqual(['demo@bimblyai.com']);
-  const framar = buildSystemPrompt(shop('demo@bimblyai.com'));
-  const other = buildSystemPrompt(shop('owner@realshop.ca'));
+test('every shop gets the 2026-12-03 Framar call fixes (rolled out 2026-12-04)', () => {
+  const prompt = buildSystemPrompt(shop('owner@realshop.ca'));
   for (const line of [
     "Don't say a date out loud",
     'ask about it once, with this question only',
     'send customerName as "Phone caller (name not given)"',
     'After you call endCall, say nothing more',
-  ]) {
-    expect(framar).toContain(line);
-    expect(other).not.toContain(line);
-  }
+  ]) expect(prompt).toContain(line);
 });
 
 test('every shop gets the rolled-out prompt (caller number, prices when asked, date list)', () => {
