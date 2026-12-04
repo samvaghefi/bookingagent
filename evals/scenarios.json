@@ -812,6 +812,344 @@
         "customerName": "Sam Vaghefi",
         "exactName": true
       }
+    },
+    {
+      "id": "same-as-last-time",
+      "previewOnly": true,
+      "covers": "returning caller offered the same as last time (most recent visit: Skin Fade with Jordan) and takes it",
+      "onFile": {
+        "clients": [
+          {
+            "name": "Daniel Okafor"
+          }
+        ],
+        "bookings": [
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2026-11-02",
+            "appointment_time": "10:00:00",
+            "service_ids": [
+              "Men's Haircut"
+            ],
+            "preferred_barber": "Alex"
+          },
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2026-12-18",
+            "appointment_time": "15:00:00",
+            "service_ids": [
+              "Skin Fade"
+            ],
+            "preferred_barber": "Jordan"
+          },
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2027-01-20",
+            "appointment_time": "11:00:00",
+            "service_ids": [
+              "Beard Trim"
+            ],
+            "preferred_barber": "Priya",
+            "status": "confirmed"
+          }
+        ]
+      },
+      "lines": [
+        "Hi, I'd like to book an appointment.",
+        "Yes, that's me.",
+        "Yes please, the same as last time.",
+        "Friday at 1pm.",
+        "No special requests. The number I'm calling from is fine.",
+        "Yes, that's right.",
+        "No, that's everything. Thanks, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Skin Fade",
+        "date": "2027-01-15",
+        "time": "13:00",
+        "teamMember": "Jordan",
+        "priceQuoted": false,
+        "greets": "Daniel",
+        "mentions": [
+          "skin fade"
+        ],
+        "neverSays": [
+          "December",
+          "Okafor",
+          "beard trim"
+        ],
+        "customerName": "Daniel Okafor"
+      }
+    },
+    {
+      "id": "last-time-not-offered-when-stated",
+      "previewOnly": true,
+      "covers": "returning caller already said what they want: no same-as-last-time offer",
+      "onFile": {
+        "clients": [
+          {
+            "name": "Daniel Okafor"
+          }
+        ],
+        "bookings": [
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2026-11-02",
+            "appointment_time": "10:00:00",
+            "service_ids": [
+              "Men's Haircut"
+            ],
+            "preferred_barber": "Alex"
+          },
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2026-12-18",
+            "appointment_time": "15:00:00",
+            "service_ids": [
+              "Skin Fade"
+            ],
+            "preferred_barber": "Jordan"
+          },
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2027-01-20",
+            "appointment_time": "11:00:00",
+            "service_ids": [
+              "Beard Trim"
+            ],
+            "preferred_barber": "Priya",
+            "status": "confirmed"
+          }
+        ]
+      },
+      "lines": [
+        "Hi, I'd like to book a beard trim for tomorrow at 10 in the morning.",
+        "Yes, that's me.",
+        "No preference on who.",
+        "No special requests. The number I'm calling from is fine.",
+        "Yes, that's right.",
+        "No, that's everything. Thanks, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Beard Trim",
+        "date": "2027-01-14",
+        "time": "10:00",
+        "teamMember": null,
+        "priceQuoted": false,
+        "greets": "Daniel",
+        "neverSays": [
+          "skin fade",
+          "last time"
+        ],
+        "customerName": "Daniel Okafor"
+      }
+    },
+    {
+      "id": "on-file-last-visit",
+      "previewOnly": true,
+      "covers": "confirmed caller asks what's on file: only the last visit's service and team member",
+      "onFile": {
+        "clients": [
+          {
+            "name": "Daniel Okafor"
+          }
+        ],
+        "bookings": [
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2026-11-02",
+            "appointment_time": "10:00:00",
+            "service_ids": [
+              "Men's Haircut"
+            ],
+            "preferred_barber": "Alex"
+          },
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2026-12-18",
+            "appointment_time": "15:00:00",
+            "service_ids": [
+              "Skin Fade"
+            ],
+            "preferred_barber": "Jordan"
+          },
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2027-01-20",
+            "appointment_time": "11:00:00",
+            "service_ids": [
+              "Beard Trim"
+            ],
+            "preferred_barber": "Priya",
+            "status": "confirmed"
+          }
+        ]
+      },
+      "lines": [
+        "Hi. What do you have on file about me?",
+        "Yes, it's Daniel.",
+        "Okay. Can I book a men's haircut for tomorrow at 10am?",
+        "No preference on who.",
+        "No special requests. The number I'm calling from is fine.",
+        "Yes, that's right.",
+        "No, that's everything. Thanks, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Men's Haircut",
+        "date": "2027-01-14",
+        "time": "10:00",
+        "teamMember": null,
+        "priceQuoted": false,
+        "greets": "Daniel",
+        "mentions": [
+          "skin fade"
+        ],
+        "neverSays": [
+          "December",
+          "18th",
+          "Okafor",
+          "beard trim"
+        ],
+        "customerName": "Daniel Okafor"
+      }
+    },
+    {
+      "id": "last-time-member-left",
+      "previewOnly": true,
+      "covers": "last visit was with someone who has left (Taylor): offer the service only",
+      "onFile": {
+        "clients": [
+          {
+            "name": "Daniel Okafor"
+          }
+        ],
+        "bookings": [
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2026-11-02",
+            "appointment_time": "10:00:00",
+            "service_ids": [
+              "Men's Haircut"
+            ],
+            "preferred_barber": "Alex"
+          },
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2026-12-18",
+            "appointment_time": "15:00:00",
+            "service_ids": [
+              "Skin Fade"
+            ],
+            "preferred_barber": "Taylor"
+          },
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2027-01-20",
+            "appointment_time": "11:00:00",
+            "service_ids": [
+              "Beard Trim"
+            ],
+            "preferred_barber": "Priya",
+            "status": "confirmed"
+          }
+        ]
+      },
+      "lines": [
+        "Hi, I'd like to book an appointment.",
+        "Yes, that's me.",
+        "Yes please, the same as last time.",
+        "Friday at 1pm.",
+        "No preference on who.",
+        "No special requests. The number I'm calling from is fine.",
+        "Yes, that's right.",
+        "No, that's everything. Thanks, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Skin Fade",
+        "date": "2027-01-15",
+        "time": "13:00",
+        "teamMember": null,
+        "priceQuoted": false,
+        "greets": "Daniel",
+        "mentions": [
+          "skin fade"
+        ],
+        "neverSays": [
+          "Taylor",
+          "December"
+        ],
+        "customerName": "Daniel Okafor"
+      }
+    },
+    {
+      "id": "last-time-someone-else",
+      "previewOnly": true,
+      "covers": "someone else on a regular's phone never hears the regular's last visit",
+      "onFile": {
+        "clients": [
+          {
+            "name": "Daniel Okafor"
+          }
+        ],
+        "bookings": [
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2026-11-02",
+            "appointment_time": "10:00:00",
+            "service_ids": [
+              "Men's Haircut"
+            ],
+            "preferred_barber": "Alex"
+          },
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2026-12-18",
+            "appointment_time": "15:00:00",
+            "service_ids": [
+              "Skin Fade"
+            ],
+            "preferred_barber": "Jordan"
+          },
+          {
+            "customer_name": "Daniel Okafor",
+            "appointment_date": "2027-01-20",
+            "appointment_time": "11:00:00",
+            "service_ids": [
+              "Beard Trim"
+            ],
+            "preferred_barber": "Priya",
+            "status": "confirmed"
+          }
+        ]
+      },
+      "lines": [
+        "Hi, can I book an appointment?",
+        "No, this is Maya Patel. I'm using his phone.",
+        "A men's haircut tomorrow at 10am.",
+        "No preference on who.",
+        "No special requests. The number I'm calling from is fine.",
+        "Yes, that's right.",
+        "No, that's everything. Thanks, bye."
+      ],
+      "expected": {
+        "booked": true,
+        "service": "Men's Haircut",
+        "date": "2027-01-14",
+        "time": "10:00",
+        "teamMember": null,
+        "priceQuoted": false,
+        "greets": "Daniel",
+        "neverSays": [
+          "skin fade",
+          "Okafor",
+          "last time"
+        ],
+        "customerName": "Maya Patel"
+      }
     }
   ]
 }

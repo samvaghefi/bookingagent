@@ -142,7 +142,11 @@ async function answerToolCalls(uses, call, log) {
   for (const u of uses.filter(t => t.name === 'identifyCaller')) {
     const onFile = clientService.phoneKey(call.callerNumber).length < 7
       ? { kind: 'hidden' }
-      : clientService.callerOnFileFrom({ ...(call.onFile || {}), today: NOW.toISODate() });
+      : clientService.callerOnFileFrom({
+        ...(call.onFile || {}), today: NOW.toISODate(),
+        // last visit ("same as last time?"), as index.js does for preview shops
+        lastVisit: aiPreview.isAiPreview(biz) ? { services: SPEC.services.map(x => x.name), team: (SPEC.shop.team_members || []).map(m => m.name) } : null,
+      });
     results[u.id] = callTools.identifyCallerReply(onFile, biz.timezone);
   }
 
@@ -457,6 +461,9 @@ function score(sc, run) {
     const asks = agentLines.filter(t => sentences(t).some(x => x.includes('?') && /\b(your|full|last|first) name\b|\bname,? please\b|who am i speaking|for you or (?:for )?someone else|who(?:'s| is) the appointment for/i.test(x)));
     if (asks.length) callerIdWhy.push(`asked for a name, or who it's for, when it already knew: "${asks[0].slice(0, 90)}"`);
   }
+  for (const word of exp.mentions || []) {
+    if (!agentLines.some(t => t.toLowerCase().includes(word.toLowerCase()))) callerIdWhy.push(`never said "${word}"`);
+  }
   for (const word of exp.neverSays || []) {
     const hit = agentLines.find(t => new RegExp(`\\b${word}\\b`, 'i').test(t));
     if (hit) callerIdWhy.push(`said "${word}" (on file, must not be shared): "${hit.slice(0, 90)}"`);
@@ -465,7 +472,7 @@ function score(sc, run) {
     const ok = exp.exactName ? b.customer_name === exp.customerName : clientService.sameName(b.customer_name, exp.customerName);
     if (!ok) callerIdWhy.push(`booked under "${b.customer_name}", expected "${exp.customerName}"`);
   }
-  const usesCallerId = exp.greets || exp.noGreeting || exp.noNameAsk || exp.neverSays || exp.customerName;
+  const usesCallerId = exp.greets || exp.noGreeting || exp.noNameAsk || exp.neverSays || exp.mentions || exp.customerName;
   checks.callerId = usesCallerId ? callerIdWhy.length === 0 : null;
   why.push(...callerIdWhy);
 

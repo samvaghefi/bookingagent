@@ -332,6 +332,25 @@ async function handleLookupService(business, args = {}) {
 // Built from clientService.callerOnFile(). Decided with the user 2026-12-04: recognise from
 // caller ID only; confirm, never reveal (first name only, nothing else on file); a shared
 // phone → ask who the appointment is for, never list names; hidden number → new caller.
+// Step 3, "same as last time" (decided with the user 2026-12-04): offered once, only after the
+// caller confirms who they are; only the service and team member of their most recent visit
+// are ever said (never its date, price or notes); "what's on file?" gets that and nothing more.
+function lastVisitLines(visit) {
+  if (!visit || !visit.service) return [];
+  const what = visit.teamMember ? `${visit.service} with ${visit.teamMember}` : visit.service;
+  const plain = visit.teamMember ? `the service "${visit.service}" with ${visit.teamMember}` : `the service "${visit.service}"`;
+  return [
+    `Their last visit was ${plain}.`,
+    `Only once they've confirmed they are this client, and only if they haven't already said what they'd like: offer it once, in plain words, for example "Would you like the same as last time, ${spokenServiceHint(what)}?" Don't offer it again.`,
+    `If they want it: use service "${visit.service}"${visit.teamMember ? ` and preferredBarber "${visit.teamMember}"` : ''} for checkAvailability and bookAppointment, and ask what day and time they'd like.`,
+    `If they ask what's on file or what they had last time before confirming who they are, don't refuse: ask "Am I speaking with <first name>?" first. Once they've confirmed, tell them only "Last time you had ${spokenServiceHint(what)}." Never say the date of that visit, what they paid, any notes, or any other visit.`,
+  ];
+}
+// "Men's Cut & Finish – Senior Stylist with Jason Lee" → a hint the model can say naturally
+function spokenServiceHint(text) {
+  return 'a ' + String(text).replace(/\s*&\s*/g, ' and ').replace(/\s+–\s+/g, ', ');
+}
+
 // The model often answers straight after this lookup, before any checkAvailability, and then
 // worked dates out in its head ("tomorrow is Thursday, January 14th": evals after-hours-late,
 // 4/5 on 2026-12-04). So this reply starts with the same date list checkAvailability gives,
@@ -352,9 +371,10 @@ function identifyCallerCore(onFile) {
     const first = full.split(' ')[0];
     return [
       `A returning client has this phone number. Their first name is ${first}; the full name on file is "${full}".`,
-      `Ask "Am I speaking with ${first}?" using the first name only. Never say their last name or anything else about them or their visits, even if they ask what's on file.`,
+      `Ask "Am I speaking with ${first}?" using the first name only. Never say their last name or anything else about them or their visits, even if they ask what's on file${onFile.lastVisit ? ', except their last visit as described below, once they have confirmed who they are' : ''}.`,
       `If they say yes: call saveCallerDetails with customerName "${full}" and don't ask for their name again (if they spell or correct it, use their version). Don't ask who the appointment is for; only if the caller says it's for someone else, ask that person's full name.`,
       `If they say no, or someone else is calling: say "No problem", ask for their full name as usual, and don't mention ${first} again.`,
+      ...lastVisitLines(onFile.lastVisit),
     ].join(' ');
   }
   return `This number has no past visits on file, so treat them as a new caller. ${asNew}`;

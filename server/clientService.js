@@ -187,7 +187,26 @@ async function isReturningCustomer(business, { name, phone }) {
 //   { kind: 'one', name }                exactly one person with a past visit (name on file)
 //   { kind: 'several', count }           a shared phone: two or more such people
 // Names come from client rows first, then booking names that match no client.
-function callerOnFileFrom({ clients, bookings, today }) {
+// Last visit (step 3, "same as last time"): with lastVisit = { services, team } (the names
+// on the shop's menu and team now), { kind: 'one' } also gets lastVisit: { service, teamMember }
+// from that person's most recent visit that happened. A service no longer on the menu → no
+// lastVisit; a team member who has left → teamMember null. Without the option: no lastVisit.
+function lastVisitOf({ name, clients, bookings, today, menu }) {
+  const isVisit = b => !NOT_A_VISIT.has(b.status) && !!b.appointment_date && (!today || b.appointment_date <= today);
+  const owner = (clients || []).find(c => sameName(c.name, name));
+  const mine = new Set(owner ? (bookingsByClient(clients, bookings).get(owner.id) || []) : []);
+  (bookings || []).forEach(b => { if (sameName(b.customer_name, name)) mine.add(b); });
+  const last = [...mine].filter(isVisit)
+    .sort((a, b) => `${b.appointment_date} ${b.appointment_time || ''}`.localeCompare(`${a.appointment_date} ${a.appointment_time || ''}`))[0];
+  if (!last) return null;
+  const services = (Array.isArray(last.service_ids) ? last.service_ids : []).filter(Boolean);
+  const onMenu = n => (menu.services || []).find(m => m.toLowerCase() === String(n).toLowerCase());
+  if (!services.length || !services.every(onMenu)) return null;
+  const member = (menu.team || []).find(m => last.preferred_barber && m.toLowerCase() === String(last.preferred_barber).toLowerCase()) || null;
+  return { service: services.map(onMenu).join(' + '), teamMember: member };
+}
+
+function callerOnFileFrom({ clients, bookings, today, lastVisit = null }) {
   const people = [];
   const add = name => {
     const clean = String(name || '').trim();
@@ -199,24 +218,37 @@ function callerOnFileFrom({ clients, bookings, today }) {
   (bookings || []).forEach(b => add(b.customer_name));
   const returning = people.filter(name => hasPastVisit({ name, clients, bookings, today }));
   if (!returning.length) return { kind: 'new' };
-  if (returning.length === 1) return { kind: 'one', name: returning[0] };
+  if (returning.length === 1) {
+    const out = { kind: 'one', name: returning[0] };
+    if (lastVisit) {
+      const visit = lastVisitOf({ name: returning[0], clients, bookings, today, menu: lastVisit });
+      if (visit) out.lastVisit = visit;
+    }
+    return out;
+  }
   return { kind: 'several', count: returning.length };
 }
 
 // The same, read from the database. { kind: 'hidden' } when there's no usable caller ID;
 // { kind: 'unknown' } when the lookup failed. Never throws.
-async function callerOnFile(business, phone) {
+// withLastVisit: also find their last visit (checked against the current menu and team)
+async function callerOnFile(business, phone, { withLastVisit = false } = {}) {
   const businessId = business && business.id;
   if (!businessId || phoneKey(phone).length < 7) return { kind: 'hidden' };
   try {
     const variants = phoneVariants(phone);
     const [cl, bk] = await Promise.all([
       supabase.from('clients').select('id, name, phone, created_at').eq('business_id', businessId).in('phone', variants),
-      supabase.from('bookings').select('id, customer_name, customer_phone, appointment_date, status').eq('business_id', businessId).in('customer_phone', variants),
+      supabase.from('bookings').select('id, customer_name, customer_phone, appointment_date, appointment_time, status, service_ids, preferred_barber').eq('business_id', businessId).in('customer_phone', variants),
     ]);
     if (cl.error) throw cl.error;
     if (bk.error) throw bk.error;
-    return callerOnFileFrom({ clients: cl.data || [], bookings: bk.data || [], today: shopToday(business) });
+    let lastVisit = null;
+    if (withLastVisit) {
+      const availability = require('./availabilityService');
+      lastVisit = { services: await availability.loadServiceNames(businessId), team: availability.normalizeMembers(business).map(m => m.name) };
+    }
+    return callerOnFileFrom({ clients: cl.data || [], bookings: bk.data || [], today: shopToday(business), lastVisit });
   } catch (err) {
     console.warn('⚠️  Caller lookup failed (non-blocking):', err.message);
     return { kind: 'unknown' };

@@ -366,3 +366,22 @@ describe('identifyCaller replies (returning callers)', () => {
     expect(identifyCallerReply(null)).toMatch(/new caller/);
   });
 });
+
+describe('identifyCaller with a last visit', () => {
+  const { identifyCallerReply } = require('../../server/callTools');
+  const r = identifyCallerReply({ kind: 'one', name: 'Daniel Okafor', lastVisit: { service: "Men's Cut & Finish – Senior Stylist", teamMember: 'Jason Lee' } });
+  test('offered once, after they confirm, with the exact names to book', () => {
+    expect(r).toMatch(/Only once they've confirmed[\s\S]*offer it once/);
+    expect(r).toContain('"Would you like the same as last time, a Men\'s Cut and Finish, Senior Stylist with Jason Lee?"');
+    expect(r).toContain('use service "Men\'s Cut & Finish – Senior Stylist" and preferredBarber "Jason Lee"');
+  });
+  test('the on-file answer is only the last visit; no date, price or notes', () => {
+    expect(r).toMatch(/tell them only "Last time you had/);
+    expect(r).toMatch(/Never say the date of that visit, what they paid, any notes, or any other visit/);
+    expect(r).toMatch(/except their last visit as described below/);
+  });
+  test('without a last visit nothing about visits is allowed', () => {
+    const plain = identifyCallerReply({ kind: 'one', name: 'Daniel Okafor' });
+    expect(plain).not.toMatch(/last visit|same as last time/i);
+  });
+});

@@ -237,3 +237,23 @@ describe('callerOnFileFrom (who is calling, from caller ID)', () => {
     expect(callerOnFileFrom({ clients: [cl('c1', 'Sam Smith', '2026-01-01')], bookings: [bk('Sam', '2026-11-01'), bk('Phone caller (name not given)', '2026-11-03')], today })).toEqual({ kind: 'one', name: 'Sam Smith' });
   });
 });
+
+describe('last visit ("same as last time?")', () => {
+  const { callerOnFileFrom } = require('../../server/clientService');
+  const today = '2026-12-04';
+  const menu = { services: ["Men's Haircut", 'Skin Fade', 'Beard Trim'], team: ['Alex', 'Jordan'] };
+  const bk = (date, svc, who, status = 'completed', name = 'Daniel Okafor') => ({ customer_name: name, customer_phone: '+16475551234', appointment_date: date, appointment_time: '10:00:00', service_ids: svc, preferred_barber: who, status });
+  const clients = [{ id: 'c1', name: 'Daniel Okafor', phone: '+16475551234', created_at: '2026-01-01' }];
+
+  test('most recent visit that happened; cancelled and upcoming ones are skipped', () => {
+    const bookings = [bk('2026-10-01', ["Men's Haircut"], 'Alex'), bk('2026-11-20', ['Skin Fade'], 'Jordan'), bk('2026-11-28', ['Beard Trim'], 'Alex', 'cancelled'), bk('2026-12-10', ['Beard Trim'], 'Alex', 'confirmed')];
+    expect(callerOnFileFrom({ clients, bookings, today, lastVisit: menu })).toEqual({ kind: 'one', name: 'Daniel Okafor', lastVisit: { service: 'Skin Fade', teamMember: 'Jordan' } });
+  });
+  test('team member who has left → service only; service no longer offered → no last visit', () => {
+    expect(callerOnFileFrom({ clients, bookings: [bk('2026-11-20', ['Skin Fade'], 'Taylor')], today, lastVisit: menu }).lastVisit).toEqual({ service: 'Skin Fade', teamMember: null });
+    expect(callerOnFileFrom({ clients, bookings: [bk('2026-11-20', ['Hot Towel Shave'], 'Alex')], today, lastVisit: menu }).lastVisit).toBeUndefined();
+  });
+  test('only when asked for (every shop gets the greeting; the last visit is preview-only)', () => {
+    expect(callerOnFileFrom({ clients, bookings: [bk('2026-11-20', ['Skin Fade'], 'Jordan')], today }).lastVisit).toBeUndefined();
+  });
+});

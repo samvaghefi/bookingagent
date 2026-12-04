@@ -6,7 +6,9 @@
  * behaviour on isAiPreview(business), and run evals with --preview. When no preview is
  * running, the list is empty and the preview prompt is a copy of the main prompt.
  *
- * Current preview: none.
+ * Current preview (2026-12-04, Framar Salon): "same as last time". identifyCaller also gets the
+ * caller's last visit (index.js: callerOnFile withLastVisit for preview shops) → offered once
+ * after they confirm who they are; service + team member only. Prompt: that one exception.
  *
  * A preview shop's assistant is built from vapi-system-prompt.preview.txt instead of
  * vapi-system-prompt.txt, and the booking webhook applies the preview rules below.
@@ -23,7 +25,7 @@
  * no "first visit?" question, spelled names kept exactly), rolled out 2026-12-04.
  */
 
-const PREVIEW_EMAILS = []; // e.g. 'demo@bimblyai.com' (Framar Salon, demo shop)
+const PREVIEW_EMAILS = ['demo@bimblyai.com']; // Framar Salon (demo shop)
 
 function isAiPreview(business) {
   return !!business && PREVIEW_EMAILS.includes(String(business.email || '').trim().toLowerCase());
