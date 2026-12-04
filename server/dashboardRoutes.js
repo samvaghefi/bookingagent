@@ -25,7 +25,7 @@ const availability = require('./availabilityService');
 const { createCalendarEvent, deleteCalendarEvent, updateCalendarEvent } = require('./calendarService');
 const { sendCustomerSMS, sendCancellationSMS, sendRescheduleSMS } = require('./notificationService');
 const { maybeScheduleReminder } = require('./reminderService');
-const { phoneKey, phoneVariants, toE164, ensureClient, sameName, bookingsByClient, statsByClient } = require('./clientService');
+const { phoneKey, phoneVariants, toE164, ensureClient, sameName, bookingsByClient, statsByClient, isReturningCustomer } = require('./clientService');
 
 
 const router = express.Router();
@@ -487,6 +487,10 @@ router.post('/api/bookings', async (req, res) => {
       status: 'confirmed',
       deposit_status: 'none',
     };
+    if (customerPhone) {
+      const returning = await isReturningCustomer(req.business, { name: customerName, phone: customerPhone });
+      if (returning !== null) record.is_new_customer = !returning;
+    }
 
     let { data: booking, error } = await supabase.from('bookings').insert(record).select().single();
     if (error && /booked_by/.test(error.message || '')) {

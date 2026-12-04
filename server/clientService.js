@@ -128,4 +128,57 @@ async function ensureClient(businessId, { name, phone }) {
   }
 }
 
-module.exports = { phoneKey, toE164, phoneVariants, ensureClient, sameName, bookingsByClient, statsByClient };
+// ── New or returning? Decided by the server from the shop's own records, never
+// guessed by the AI. Returning = this person (same phone AND same name: phones are
+// shared) has at least one past visit at this shop that wasn't cancelled or a no-show.
+// Someone who only booked and cancelled, or has only upcoming bookings, is still new.
+// No phone (hidden caller ID) or no real name → new: we never guess who it is.
+const PLACEHOLDER_NAME = /^phone caller\b/i; // "Phone caller (name not given)"
+
+// Pure: does this person have a past visit among these clients/bookings (all for one phone)?
+function hasPastVisit({ name, clients, bookings, today }) {
+  const cleanName = String(name || '').trim();
+  if (!cleanName || PLACEHOLDER_NAME.test(cleanName)) return false;
+  const isVisit = b => !NOT_A_VISIT.has(b.status) && !!b.appointment_date && (!today || b.appointment_date <= today);
+  // A client is on file for this phone: use the same attribution as the client profile
+  // (bookings → client by name when the phone is shared), so the flag and the profile agree.
+  const owner = (clients || []).find(c => sameName(c.name, cleanName));
+  if (owner) {
+    const mine = bookingsByClient(clients, bookings).get(owner.id) || [];
+    if (mine.some(isVisit)) return true;
+  }
+  // No client row (older bookings, or the owner renamed the client): match the bookings by name
+  return (bookings || []).some(b => isVisit(b) && sameName(b.customer_name, cleanName));
+}
+
+// Today (YYYY-MM-DD) in the shop's time zone
+function shopToday(business) {
+  const { DateTime } = require('luxon');
+  const now = DateTime.now().setZone((business && business.timezone) || 'America/Toronto');
+  return (now.isValid ? now : DateTime.now().setZone('America/Toronto')).toISODate();
+}
+
+/**
+ * true = returning, false = new, null = couldn't tell (DB error: the caller keeps
+ * whatever it had). Never throws. Call it BEFORE saving the new booking.
+ */
+async function isReturningCustomer(business, { name, phone }) {
+  const businessId = business && business.id;
+  if (!businessId || phoneKey(phone).length < 7) return false;
+  const today = shopToday(business);
+  try {
+    const variants = phoneVariants(phone);
+    const [cl, bk] = await Promise.all([
+      supabase.from('clients').select('id, name, phone, created_at').eq('business_id', businessId).in('phone', variants),
+      supabase.from('bookings').select('id, customer_name, customer_phone, appointment_date, status').eq('business_id', businessId).in('customer_phone', variants),
+    ]);
+    if (cl.error) throw cl.error;
+    if (bk.error) throw bk.error;
+    return hasPastVisit({ name, clients: cl.data || [], bookings: bk.data || [], today });
+  } catch (err) {
+    console.warn('⚠️  Could not check new/returning customer (non-blocking):', err.message);
+    return null;
+  }
+}
+
+module.exports = { phoneKey, toE164, phoneVariants, ensureClient, sameName, bookingsByClient, statsByClient, hasPastVisit, isReturningCustomer };

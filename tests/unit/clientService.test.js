@@ -137,3 +137,75 @@ describe('visits are past, kept bookings only', () => {
     expect(s).toEqual({ visit_count: 0, last_visit: null, preferred_service: null, preferred_barber: null });
   });
 });
+
+// ── New or returning customer (decided from the shop's records, not by the AI) ──
+describe('hasPastVisit', () => {
+  const { hasPastVisit } = require('../../server/clientService');
+  const today = '2026-12-04';
+  const visit = (name, date, status = 'completed') => ({ customer_name: name, customer_phone: '+16475551234', appointment_date: date, status });
+
+  test('a past visit that happened → returning', () => {
+    expect(hasPastVisit({ name: 'Sarah Lee', clients: [], bookings: [visit('Sarah Lee', '2026-11-20')], today })).toBe(true);
+  });
+  test('no bookings → new', () => {
+    expect(hasPastVisit({ name: 'Sarah Lee', clients: [], bookings: [], today })).toBe(false);
+  });
+  test('only cancelled or no-show bookings → still new', () => {
+    const bookings = [visit('Sarah Lee', '2026-11-20', 'cancelled'), visit('Sarah Lee', '2026-11-25', 'no-show')];
+    expect(hasPastVisit({ name: 'Sarah Lee', clients: [], bookings, today })).toBe(false);
+  });
+  test('only an upcoming booking → still new', () => {
+    expect(hasPastVisit({ name: 'Sarah Lee', clients: [], bookings: [visit('Sarah Lee', '2026-12-10', 'confirmed')], today })).toBe(false);
+  });
+  test('shared phone: another person on the same number does not make the caller returning', () => {
+    const clients = [{ id: 'c1', name: 'Mike Lee', phone: '+16475551234', created_at: '2026-01-01' }];
+    expect(hasPastVisit({ name: 'Sarah Lee', clients, bookings: [visit('Mike Lee', '2026-11-20')], today })).toBe(false);
+  });
+  test('shared phone: each person counts their own visits', () => {
+    const clients = [
+      { id: 'c1', name: 'Mike Lee', phone: '+16475551234', created_at: '2026-01-01' },
+      { id: 'c2', name: 'Sarah Lee', phone: '+16475551234', created_at: '2026-02-01' },
+    ];
+    const bookings = [visit('Mike Lee', '2026-11-20'), visit('Sarah Lee', '2026-11-22')];
+    expect(hasPastVisit({ name: 'Sarah', clients, bookings, today })).toBe(true);
+    expect(hasPastVisit({ name: 'Mike Lee', clients, bookings, today })).toBe(true);
+    expect(hasPastVisit({ name: 'Tom Lee', clients, bookings, today })).toBe(false);
+  });
+  test('booking made under a shorter name still counts ("Sarah" = "Sarah Lee")', () => {
+    expect(hasPastVisit({ name: 'Sarah Lee', clients: [], bookings: [visit('Sarah', '2026-11-20')], today })).toBe(true);
+  });
+  test('placeholder or missing name → new, never guessed', () => {
+    const bookings = [visit('Phone caller (name not given)', '2026-11-20')];
+    expect(hasPastVisit({ name: 'Phone caller (name not given)', clients: [], bookings, today })).toBe(false);
+    expect(hasPastVisit({ name: '', clients: [], bookings: [visit('Sarah', '2026-11-20')], today })).toBe(false);
+  });
+});
+
+describe('isReturningCustomer', () => {
+  function loadWith({ clients = [], bookings = [], error = null }) {
+    jest.resetModules();
+    const chain = table => {
+      const self = {};
+      ['select', 'eq', 'in'].forEach(m => { self[m] = () => self; });
+      self.then = (res, rej) => Promise.resolve(error ? { data: null, error } : { data: table === 'clients' ? clients : bookings, error: null }).then(res, rej);
+      return self;
+    };
+    jest.doMock('@supabase/supabase-js', () => ({ createClient: () => ({ from: t => chain(t) }) }));
+    return require('../../server/clientService');
+  }
+  const biz = { id: 'biz', timezone: 'America/Toronto' };
+
+  test('hidden caller ID / no phone → new without a lookup', async () => {
+    const { isReturningCustomer } = loadWith({});
+    expect(await isReturningCustomer(biz, { name: 'Sarah', phone: '' })).toBe(false);
+    expect(await isReturningCustomer(biz, { name: 'Sarah', phone: 'anonymous' })).toBe(false);
+  });
+  test('past visit on file → returning', async () => {
+    const { isReturningCustomer } = loadWith({ bookings: [{ id: 'b1', customer_name: 'Sarah Lee', customer_phone: '6475551234', appointment_date: '2026-01-05', status: 'completed' }] });
+    expect(await isReturningCustomer(biz, { name: 'Sarah Lee', phone: '+16475551234' })).toBe(true);
+  });
+  test('database error → null (keep what we had), never throws', async () => {
+    const { isReturningCustomer } = loadWith({ error: { message: 'down' } });
+    expect(await isReturningCustomer(biz, { name: 'Sarah Lee', phone: '+16475551234' })).toBeNull();
+  });
+});

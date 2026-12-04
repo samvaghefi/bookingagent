@@ -71,6 +71,7 @@ const FEATURES = [
 
   // ── Clients ────────────────────────────────────────────────────
   { area: 'Clients', feature: 'Client list built automatically from calls, online and walk-ins', owner: 'auto', team: 'auto' },
+  { area: 'Clients', feature: 'Every booking marked new or returning customer from the shop\'s own records (past visit by the same phone and name)', owner: 'auto', team: 'auto', note: 'Shown in the new-booking email/text and the Google Calendar event. Cancelled, no-show and upcoming bookings don\'t count; shared phones are told apart by name; hidden numbers count as new.' },
   { area: 'Clients', feature: 'See clients and their visit history', owner: 'yes', team: 'yes', routes: ['GET /api/clients', 'GET /api/clients/:id'] },
   { area: 'Clients', feature: 'Add, edit or delete clients', owner: 'yes', team: 'no', routes: ['POST /api/clients', 'PUT /api/clients/:id', 'DELETE /api/clients/:id'] },
   { area: 'Clients', feature: 'Download bookings and client list (CSV)', plans: ['starter', 'pro'], owner: 'yes', team: 'no', routes: ['GET /api/export/bookings', 'GET /api/export/clients'], gate: { file: 'server/exportRoutes.js', pattern: /plan === 'solo'/ } },
@@ -101,6 +102,7 @@ const FEATURES = [
 
 // What changed, newest first. Add a line here with every feature or customer-facing fix.
 const CHANGES = [
+  { date: '2026-12-04', kind: 'fix', text: '"New customer: Yes/No" on bookings now comes from the shop\'s records (a past visit by that phone and name), not the AI\'s guess; also set for online and hand-added bookings', commit: '' },
   { date: '2026-12-03', kind: 'fix', text: 'AI receptionist: "the number I\'m calling from" is enough to book (caller ID), right weekday for "next Friday"-style dates, prices only when asked', commit: '' },
   { date: '2026-12-01', kind: 'change', text: '"Powered by Bimbly" stays on every plan\'s booking page; no longer listed as a Solo plan feature (pricing pages too)', commit: '' },
   { date: '2026-12-01', kind: 'new', text: 'Admin console: this Features page', commit: 'db4d625' },

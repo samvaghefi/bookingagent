@@ -1,4 +1,4 @@
-const { ensureClient } = require('./clientService');
+const { ensureClient, isReturningCustomer } = require('./clientService');
 const { splitServiceNames } = require('./serviceMenu');
 const { createClient } = require('@supabase/supabase-js');
 const depositService = require('./depositService');
@@ -260,6 +260,10 @@ async function saveBooking(business, bookingData, vapiCallId, depositStatus = 'n
 
   // Include new fields only if they have values — avoids errors if columns don't exist yet
   if (bookingData.preferredBarber != null) record.preferred_barber = bookingData.preferredBarber;
+  // New or returning comes from the shop's records (past visits by this phone + name),
+  // not the AI's guess; the AI's answer is only kept if the lookup fails.
+  const returning = await isReturningCustomer(business, { name: bookingData.name, phone: bookingData.customerPhone });
+  if (returning !== null) bookingData.isNewCustomer = !returning;
   if (bookingData.isNewCustomer != null) record.is_new_customer = bookingData.isNewCustomer;
   if (bookingData.serviceCount != null) record.service_count = bookingData.serviceCount;
   if (bookingData.durationMinutes) record.duration_minutes = bookingData.durationMinutes;

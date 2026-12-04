@@ -11,7 +11,7 @@ const { maybeScheduleReminder }            = require('./reminderService');
 const { createDepositToken }               = require('./depositService');
 const payments                             = require('./paymentsService');
 const { customerUrl }                      = require('./appUrl');
-const { ensureClient }                     = require('./clientService'); // already exists at server/depositService.js
+const { ensureClient, isReturningCustomer } = require('./clientService'); // already exists at server/depositService.js
 
 const router   = express.Router();
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
@@ -218,6 +218,8 @@ router.post('/api/book/:businessId', async (req, res) => {
       source:           'online',
       status:           'confirmed',
     };
+    const returning = await isReturningCustomer(business, { name: customerName, phone: customerPhone });
+    if (returning !== null) record.is_new_customer = !returning;
 
     // Online payment: 'required' always, 'optional' when the customer picked "Pay now".
     // The price comes from the shop's menu; a service with no price → pay at the shop.

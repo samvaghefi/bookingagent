@@ -23,7 +23,10 @@ test('plans and prices come from dashboard/plans.js', () => {
 
 test('multi-staff is described as shipped, never as missing', () => {
   expect(ctx.multiStaff).toMatch(/^Yes\. Solo: 1 team member; Starter: up to 4 team members; Pro: unlimited team members/);
-  expect(ctx.missingFeatures.join(' ')).not.toMatch(/multi|barber|team member support|walk-in|booking page|deposit|client profile/i);
+  // Backlog items that only mention these words in passing (a second processor for
+  // deposits, several shops) are real gaps, not claims that the shipped feature is missing
+  const others = /^(Square as a second payment processor|Multi-shop \/ franchise plan)/;
+  expect(ctx.missingFeatures.filter(f => !others.test(f)).join(' ')).not.toMatch(/multi|barber|team member support|walk-in|booking page|deposit|client profile/i);
 });
 
 test('dashboard team limits come from the same file', () => {
