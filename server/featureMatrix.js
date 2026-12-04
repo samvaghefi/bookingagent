@@ -42,6 +42,7 @@ const FEATURES = [
   { area: 'AI receptionist', feature: 'Tells callers prices and lengths from the shop\'s menu', owner: 'auto', team: 'auto', note: 'Only when the caller asks.' },
   { area: 'AI receptionist', feature: 'Several services in one visit (lengths added up)', owner: 'auto', team: 'auto' },
   { area: 'AI receptionist', feature: 'Hangs up after saying goodbye, and on silent lines', owner: 'auto', team: 'auto' },
+  { area: 'AI receptionist', feature: 'Recognises returning callers by caller ID ("Am I speaking with Sarah?") and books them under the name on file', owner: 'auto', team: 'auto', note: 'First name only, never anything else on file. Shared phones: asks who it\'s for. Hidden numbers and new callers: asked for their name as usual.' },
   { area: 'AI receptionist', feature: 'Turn call recording on or off', owner: 'yes', team: 'no', routes: ['PUT /api/business/recording'] },
 
   // ── Bookings ───────────────────────────────────────────────────
@@ -102,6 +103,7 @@ const FEATURES = [
 
 // What changed, newest first. Add a line here with every feature or customer-facing fix.
 const CHANGES = [
+  { date: '2026-12-04', kind: 'new', text: 'AI receptionist recognises returning callers by caller ID ("Am I speaking with Sarah?"), no longer asks "is this your first visit?", and keeps spelled names letter for letter', commit: '' },
   { date: '2026-12-04', kind: 'fix', text: 'AI receptionist: no longer reads out prices nobody asked for (e.g. all three stylist levels); no date said before checking the schedule, phone number asked once, callers who won\'t give a name still booked, goodbye said once', commit: '' },
   { date: '2026-12-04', kind: 'fix', text: '"New customer: Yes/No" on bookings now comes from the shop\'s records (a past visit by that phone and name), not the AI\'s guess; also set for online and hand-added bookings', commit: '' },
   { date: '2026-12-03', kind: 'fix', text: 'AI receptionist: "the number I\'m calling from" is enough to book (caller ID), right weekday for "next Friday"-style dates, prices only when asked', commit: '' },

@@ -112,9 +112,9 @@ const CALLER_TOOL = {
   get server() { return webhookServer(); },
 };
 
-// ── identifyCaller tool (voice AI preview only, server/aiPreview.js) ──────────
+// ── identifyCaller tool (returning callers, every shop since 2026-12-04) ────────
 // The server looks up the caller-ID number (never a number the caller says) and replies
-// whether a returning client has it and how to greet them. Attached to preview shops only.
+// whether a returning client has it and how to greet them.
 const IDENTIFY_TOOL = {
   type: 'function',
   function: {
@@ -146,7 +146,7 @@ const BOOKING_TOOL = {
         specialRequests: { type: 'string', description: 'Notes for the appointment, or "none".' },
         callbackNumber: { type: 'string', description: 'Best number to reach them, if different from customerPhone.' },
         // Text, not boolean/number: with these two typed fields the model's arguments kept arriving empty
-        isNewCustomer: { type: 'string', description: '"yes" if this is their first visit, otherwise "no".' },
+        isNewCustomer: { type: 'string', description: 'Leave empty: the system works out from the shop\'s records whether this is their first visit. Never ask the caller.' },
         serviceCount: { type: 'string', description: 'How many services in this visit, e.g. "1".' },
       },
       required: ['customerName', 'customerPhone', 'service', 'appointmentDate', 'appointmentTime'],
@@ -188,13 +188,13 @@ const ensureAvailabilityTool = () => ensureTool(AVAILABILITY_TOOL);
 const ensureServiceTool = () => ensureTool(SERVICE_TOOL);
 const ensureCallerTool = () => ensureTool(CALLER_TOOL);
 const ensureBookingTool = () => ensureTool(BOOKING_TOOL);
-const ensureIdentifyTool = () => ensureTool(IDENTIFY_TOOL);
 
 // Tool definitions a shop's assistant gets (the eval runner uses this too)
-function callToolDefs(business) {
-  const defs = [AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL];
-  if (require('./aiPreview').isAiPreview(business)) defs.unshift(IDENTIFY_TOOL);
-  return defs;
+// (business is for preview-only tools; none right now. To trial a new tool on preview
+// shops only: add it here when require('./aiPreview').isAiPreview(business), and strip its
+// id in withCallTools for everyone else.)
+function callToolDefs(business) { // eslint-disable-line no-unused-vars
+  return [IDENTIFY_TOOL, AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL];
 }
 
 // Model config with the call tools attached: checkAvailability, lookupService,
@@ -214,13 +214,10 @@ const END_CALL_TOOL = { type: 'endCall' };
 // many seconds of silence. Vapi's default is 30.
 const SILENCE_TIMEOUT_SECONDS = 20;
 
-// business decides the preview-only tools: identifyCaller is added for preview shops and
-// taken off every other assistant.
 async function withCallTools(model, business = null) {
   const wanted = [];
   for (const def of callToolDefs(business)) wanted.push(await ensureTool(def));
-  const identifyId = await ensureIdentifyTool();
-  const current = (Array.isArray(model && model.toolIds) ? model.toolIds : []).filter(id => id !== LEGACY_BOOKING_TOOL_ID && id !== identifyId);
+  const current = (Array.isArray(model && model.toolIds) ? model.toolIds : []).filter(id => id !== LEGACY_BOOKING_TOOL_ID);
   const inline = Array.isArray(model && model.tools) ? model.tools : [];
   return {
     ...(model || {}),

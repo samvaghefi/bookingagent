@@ -39,6 +39,7 @@ const SHIPPED = [
   { feature: 'Reschedule and cancellation texts to the customer', file: 'server/notificationService.js', pattern: /sendRescheduleSMS[\s\S]*sendCancellationSMS|sendCancellationSMS[\s\S]*sendRescheduleSMS/ },
   { feature: 'Google Calendar sync: bookings appear in the shop\'s calendar, and busy times there block the AI', file: 'server/calendarService.js', pattern: /createCalendarEvent/ },
   { feature: 'Blocked time (one-off or weekly, whole shop or one team member)', file: 'server/calendarRoutes.js', pattern: /calendar_blocks/ },
+  { feature: 'AI receptionist recognises returning callers by caller ID and greets them by first name ("Am I speaking with Sarah?"), without sharing anything on file', file: 'server/callTools.js', pattern: /function identifyCallerReply/ },
   { feature: 'Client list (CRM) built automatically from calls, online and walk-in bookings, with visit history', file: 'server/clientService.js', pattern: /ensureClient/ },
   { feature: 'Dashboard: add, edit (time, length, services), reassign, cancel bookings; client lookup and live clash warnings with "book anyway"', file: 'server/dashboardRoutes.js', pattern: /\/api\/bookings\/check/ },
   { feature: 'Team member dashboard sign-ins with limited access (Starter and Pro)', file: 'server/staffAccess.js', pattern: /STAFF_PLANS/ },
@@ -55,7 +56,7 @@ const SHIPPED = [
 // Remove an item here when it ships (and only list things that are truly missing).
 const NOT_YET_BUILT = [
   { feature: 'Automatic Google review request texts after a visit', appears: /reviewRequest|review_request|sendReviewSMS/ },
-  { feature: 'AI recognising returning callers by phone number (greeting by name, "same as last time?")', appears: /recogni[sz]eCaller|returningCaller/ },
+  { feature: 'AI offering a returning caller "the same as last time?" (their usual service and team member)', appears: /sameAsLastTime|usualBooking/ },
   { feature: 'Reserve with Google integration', appears: /reserve.?with.?google/i },
   { feature: 'Live "your place in line" page for people waiting in the queue, linked from a "you\'re in line" text when they join (the line itself and the "you\'re up" text already exist)', appears: /queueStatusPage|queue_status_token|sendQueueJoinedSMS/ },
   { feature: 'Private client notes from the owner and team members that the voice AI reads silently when booking (extra time, their usual team member, a buffer for late arrivals) and never says to the caller', appears: /aiClientNotes|ai_notes|clientNotesForAI/ },

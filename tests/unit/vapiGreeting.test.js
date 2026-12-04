@@ -37,7 +37,7 @@ test('a new assistant greets with the new shop\'s name', async () => {
   expect(body.name).toBe("Sam's Nail Salon Receptionist");
   expect(JSON.stringify(body)).not.toMatch(/Sams Barbershop/);
   // the old hand-made bookAppointment is swapped for the code-made one; other tools are kept
-  expect(body.model.toolIds).toEqual(['tool_other', 'tool_avail', 'tool_service', 'tool_caller', 'tool_booking']);
+  expect(body.model.toolIds).toEqual(['tool_other', 'tool_identify', 'tool_avail', 'tool_service', 'tool_caller', 'tool_booking']);
 });
 
 test('updating an assistant resets the greeting to the current shop name (e.g. after a rename)', async () => {
@@ -93,14 +93,8 @@ test('endCall is added once and other inline tools are kept', async () => {
   expect(m.tools).toEqual([other, { type: 'endCall' }]);
 });
 
-test('identifyCaller is attached to preview shops only, and taken off every other assistant', async () => {
+test('identifyCaller is attached to every assistant', async () => {
   const { vapi } = load();
-  const { PREVIEW_EMAILS } = require('../../server/aiPreview');
-  const other = await vapi.withCallTools({ toolIds: ['tool_identify', 'tool_other'] }, { email: 'owner@realshop.ca' });
-  expect(other.toolIds).not.toContain('tool_identify');
-  expect(other.toolIds).toEqual(expect.arrayContaining(['tool_other', 'tool_avail', 'tool_service', 'tool_caller', 'tool_booking']));
-  if (PREVIEW_EMAILS.length) {
-    const preview = await vapi.withCallTools({ toolIds: ['tool_other'] }, { email: PREVIEW_EMAILS[0] });
-    expect(preview.toolIds).toContain('tool_identify');
-  }
+  const m = await vapi.withCallTools({ toolIds: ['tool_other'] }, { email: 'owner@realshop.ca' });
+  expect(m.toolIds).toEqual(expect.arrayContaining(['tool_other', 'tool_identify', 'tool_avail', 'tool_service', 'tool_caller', 'tool_booking']));
 });

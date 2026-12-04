@@ -6,10 +6,7 @@
  * behaviour on isAiPreview(business), and run evals with --preview. When no preview is
  * running, the list is empty and the preview prompt is a copy of the main prompt.
  *
- * Current preview (2026-12-04, Framar Salon): returning callers. identifyCaller tool (preview
- * shops only, vapiService.callToolDefs) → "Am I speaking with Sarah?"; shared phones ask who
- * it's for; nothing on file is ever said. Prompt: never ask "first visit?" (the server
- * decides), spelled names kept letter for letter.
+ * Current preview: none.
  *
  * A preview shop's assistant is built from vapi-system-prompt.preview.txt instead of
  * vapi-system-prompt.txt, and the booking webhook applies the preview rules below.
@@ -22,9 +19,11 @@
  * when asked, date list in checkAvailability), rolled out to every shop 2026-12-03.
  * 2026-12-03 on Framar Salon (no date before checkAvailability, phone asked once, nameless
  * callers booked as "Phone caller (name not given)", goodbye once), rolled out 2026-12-04.
+ * 2026-12-04 on Framar Salon (returning callers: identifyCaller → "Am I speaking with Sarah?",
+ * no "first visit?" question, spelled names kept exactly), rolled out 2026-12-04.
  */
 
-const PREVIEW_EMAILS = ['demo@bimblyai.com']; // Framar Salon (demo shop)
+const PREVIEW_EMAILS = []; // e.g. 'demo@bimblyai.com' (Framar Salon, demo shop)
 
 function isAiPreview(business) {
   return !!business && PREVIEW_EMAILS.includes(String(business.email || '').trim().toLowerCase());

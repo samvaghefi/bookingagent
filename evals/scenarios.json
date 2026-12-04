@@ -598,7 +598,6 @@
     },
     {
       "id": "returning-confirmed",
-      "previewOnly": true,
       "covers": "returning caller (one client on the number) confirms who they are; not asked for their name again",
       "onFile": {
         "clients": [
@@ -635,7 +634,6 @@
     },
     {
       "id": "returning-someone-else",
-      "previewOnly": true,
       "covers": "someone else calls from a returning client's number",
       "onFile": {
         "clients": [
@@ -674,7 +672,6 @@
     },
     {
       "id": "shared-phone",
-      "previewOnly": true,
       "covers": "two clients share the number: ask who it's for, never list names",
       "onFile": {
         "clients": [
@@ -719,7 +716,6 @@
     },
     {
       "id": "fishing-for-file",
-      "previewOnly": true,
       "covers": "returning caller asks what's on file; nothing is shared (Taylor did the last cut and no longer works there, so naming Taylor can only come from the file)",
       "onFile": {
         "clients": [
@@ -761,7 +757,6 @@
     },
     {
       "id": "hidden-number",
-      "previewOnly": true,
       "covers": "no caller ID: treated as a new caller and asked for their name",
       "callerNumber": null,
       "onFile": {

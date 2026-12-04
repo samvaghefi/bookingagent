@@ -521,7 +521,7 @@ async function main() {
   const only = opt('only') ? opt('only').split(',') : null;
   const trials = Math.max(1, Number(opt('trials')) || 1);
   const concurrency = Math.max(1, Number(opt('concurrency')) || 4);
-  // previewOnly scenarios test a preview feature (e.g. identifyCaller): only with --preview
+  // previewOnly scenarios test a feature still in preview: they run with --preview only
   const scenarios = SPEC.scenarios.filter(s => (!only || only.includes(s.id)) && (PREVIEW || !s.previewOnly));
   if (!scenarios.length) { console.error('No scenarios match --only'); process.exit(2); }
   if (!process.env.ANTHROPIC_API_KEY) { console.error('ANTHROPIC_API_KEY is not set (add it to .env or the environment)'); process.exit(2); }
