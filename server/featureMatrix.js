@@ -66,6 +66,7 @@ const FEATURES = [
 
   // ── Walk-ins ───────────────────────────────────────────────────
   { area: 'Walk-ins', feature: 'Turn on the walk-in line and get the QR code', owner: 'yes', team: 'no', routes: ['GET /api/queue/qr'] },
+  { area: 'Walk-ins', feature: 'Check-in form from the QR code: pick services from the menu and, optionally, a team member', owner: 'auto', team: 'auto', note: 'Shop logo and address at the top. Services: one or more, required (a shop with no menu skips it). Team member: only people who do every service picked, or "No preference".' },
   { area: 'Walk-ins', feature: 'See who is waiting', owner: 'yes', team: 'yes', routes: ['GET /api/queue'] },
   { area: 'Walk-ins', feature: 'Mark a walk-in served or no-show', owner: 'yes', team: 'yes', routes: ['POST /api/queue/:id/serve', 'POST /api/queue/:id/no-show'] },
   { area: 'Walk-ins', feature: 'Text "you\'re up next" (Notify)', owner: 'yes', team: 'no', routes: ['POST /api/queue/:id/notify'] },
@@ -105,6 +106,7 @@ const FEATURES = [
 
 // What changed, newest first. Add a line here with every feature or customer-facing fix.
 const CHANGES = [
+  { date: '2026-12-04', kind: 'change', text: 'Walk-in check-in form: shop logo, services picked from the menu (one or more, required), team member from a list of who does them (optional)', commit: '' },
   { date: '2026-12-04', kind: 'new', text: 'Walk-ins: "you\'re in line" text with a link to a live "your place in line" page', commit: '' },
   { date: '2026-12-04', kind: 'new', text: 'AI receptionist offers returning callers "the same as last time?" and, asked what\'s on file, says only their last visit\'s service and team member', commit: '' },
   { date: '2026-12-04', kind: 'new', text: 'AI receptionist recognises returning callers by caller ID ("Am I speaking with Sarah?"), no longer asks "is this your first visit?", and keeps spelled names letter for letter', commit: '' },
