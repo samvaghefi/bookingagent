@@ -257,3 +257,16 @@ describe('last visit ("same as last time?")', () => {
     expect(callerOnFileFrom({ clients, bookings: [bk('2026-11-20', ['Skin Fade'], 'Jordan')], today }).lastVisit).toBeUndefined();
   });
 });
+
+test('last visit: a team member who no longer does that service is left out (Framar, 2026-12-04)', () => {
+  const { callerOnFileFrom } = require('../../server/clientService');
+  const clients = [{ id: 'c1', name: 'Sam Vaghefi', phone: '+16472937171', created_at: '2026-01-01' }];
+  const bookings = [{ customer_name: 'Sam', customer_phone: '+16472937171', appointment_date: '2026-12-02', appointment_time: '14:00:00', service_ids: ["Men's Cut & Finish – Senior Stylist"], preferred_barber: 'Marco Bellini', status: 'confirmed' }];
+  const lastVisit = {
+    services: [{ name: "Men's Cut & Finish – Senior Stylist", staff_roles: ['Senior Stylist'] }],
+    team: [{ name: 'Marco Bellini', role: 'Creative Director' }, { name: 'Jason Lee', role: 'Senior Stylist' }],
+  };
+  expect(callerOnFileFrom({ clients, bookings, today: '2026-12-04', lastVisit }).lastVisit).toEqual({ service: "Men's Cut & Finish – Senior Stylist", teamMember: null });
+  bookings[0].preferred_barber = 'Jason Lee';
+  expect(callerOnFileFrom({ clients, bookings, today: '2026-12-04', lastVisit }).lastVisit).toEqual({ service: "Men's Cut & Finish – Senior Stylist", teamMember: 'Jason Lee' });
+});

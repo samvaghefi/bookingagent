@@ -145,7 +145,7 @@ async function answerToolCalls(uses, call, log) {
       : clientService.callerOnFileFrom({
         ...(call.onFile || {}), today: NOW.toISODate(),
         // last visit ("same as last time?"), as index.js does for preview shops
-        lastVisit: aiPreview.isAiPreview(biz) ? { services: SPEC.services.map(x => x.name), team: (SPEC.shop.team_members || []).map(m => m.name) } : null,
+        lastVisit: aiPreview.isAiPreview(biz) ? { services: SPEC.services, team: SPEC.shop.team_members || [] } : null,
       });
     results[u.id] = callTools.identifyCallerReply(onFile, biz.timezone);
   }

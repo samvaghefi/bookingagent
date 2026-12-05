@@ -385,3 +385,15 @@ describe('identifyCaller with a last visit', () => {
     expect(plain).not.toMatch(/last visit|same as last time/i);
   });
 });
+
+test('whole-day check with a team member who does not do the service says so (not "no open times")', async () => {
+  jest.resetModules();
+  const availability = require('../../server/availabilityService');
+  const spy = jest.spyOn(availability, 'getDayAvailability').mockResolvedValue({ closed: false, slots: [], duration: 30, team: [{ name: 'Jason Lee', role: 'Senior Stylist' }, { name: 'Priya Shah', role: 'Senior Stylist' }] });
+  const { handleCheckAvailability } = require('../../server/callTools');
+  const business = { timezone: 'America/Toronto', team_members: [{ name: 'Marco Bellini', role: 'Creative Director' }, { name: 'Jason Lee', role: 'Senior Stylist' }, { name: 'Priya Shah', role: 'Senior Stylist' }] };
+  const r = await handleCheckAvailability(business, { date: '2026-12-09', service: "Men's Cut & Finish – Senior Stylist", preferredBarber: 'Marco Bellini' });
+  expect(r).toContain("Marco Bellini doesn't do Men's Cut & Finish – Senior Stylist.");
+  expect(r).not.toMatch(/no open times/);
+  spy.mockRestore();
+});

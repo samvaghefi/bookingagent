@@ -187,10 +187,12 @@ async function isReturningCustomer(business, { name, phone }) {
 //   { kind: 'one', name }                exactly one person with a past visit (name on file)
 //   { kind: 'several', count }           a shared phone: two or more such people
 // Names come from client rows first, then booking names that match no client.
-// Last visit (step 3, "same as last time"): with lastVisit = { services, team } (the names
-// on the shop's menu and team now), { kind: 'one' } also gets lastVisit: { service, teamMember }
-// from that person's most recent visit that happened. A service no longer on the menu → no
-// lastVisit; a team member who has left → teamMember null. Without the option: no lastVisit.
+// Last visit (step 3, "same as last time"): with lastVisit = { services, team } (the shop's
+// menu rows now, with staff_roles/staff_members, and its team members { name, role }),
+// { kind: 'one' } also gets lastVisit: { service, teamMember } from that person's most recent
+// visit that happened. A service no longer on the menu → no lastVisit; a team member who has
+// left, or who doesn't do that service now → teamMember null (Framar call 2026-12-04 offered a
+// Senior Stylist cut with a Creative Director, which can't be booked). Without the option: none.
 function lastVisitOf({ name, clients, bookings, today, menu }) {
   const isVisit = b => !NOT_A_VISIT.has(b.status) && !!b.appointment_date && (!today || b.appointment_date <= today);
   const owner = (clients || []).find(c => sameName(c.name, name));
@@ -200,10 +202,19 @@ function lastVisitOf({ name, clients, bookings, today, menu }) {
     .sort((a, b) => `${b.appointment_date} ${b.appointment_time || ''}`.localeCompare(`${a.appointment_date} ${a.appointment_time || ''}`))[0];
   if (!last) return null;
   const services = (Array.isArray(last.service_ids) ? last.service_ids : []).filter(Boolean);
-  const onMenu = n => (menu.services || []).find(m => m.toLowerCase() === String(n).toLowerCase());
+  const rows = (menu.services || []).map(m => (typeof m === 'string' ? { name: m } : m));
+  const team = (menu.team || []).map(m => (typeof m === 'string' ? { name: m } : m));
+  const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  const onMenu = n => rows.find(m => same(m.name, n));
   if (!services.length || !services.every(onMenu)) return null;
-  const member = (menu.team || []).find(m => last.preferred_barber && m.toLowerCase() === String(last.preferred_barber).toLowerCase()) || null;
-  return { service: services.map(onMenu).join(' + '), teamMember: member };
+  const service = services.map(n => onMenu(n).name).join(' + ');
+  let member = last.preferred_barber ? team.find(m => same(m.name, last.preferred_barber)) || null : null;
+  if (member) {
+    const { eligibleMembers } = require('./availabilityService');
+    const eligible = eligibleMembers(rows, service, team); // null = anyone does it
+    if (eligible && !eligible.some(n => same(n, member.name))) member = null;
+  }
+  return { service, teamMember: member ? member.name : null };
 }
 
 function callerOnFileFrom({ clients, bookings, today, lastVisit = null }) {
@@ -246,7 +257,9 @@ async function callerOnFile(business, phone, { withLastVisit = false } = {}) {
     let lastVisit = null;
     if (withLastVisit) {
       const availability = require('./availabilityService');
-      lastVisit = { services: await availability.loadServiceNames(businessId), team: availability.normalizeMembers(business).map(m => m.name) };
+      const { data: rows, error } = await supabase.from('services').select('name, staff_roles, staff_members, is_active').eq('business_id', businessId);
+      if (error) throw error;
+      lastVisit = { services: (rows || []).filter(r => r.name && r.is_active !== false), team: availability.normalizeMembers(business) };
     }
     return callerOnFileFrom({ clients: cl.data || [], bookings: bk.data || [], today: shopToday(business), lastVisit });
   } catch (err) {

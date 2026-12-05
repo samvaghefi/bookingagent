@@ -122,6 +122,12 @@ async function handleCheckAvailability(business, args = {}, { onAvailable } = {}
   }
 
   const day = await availability.getDayAvailability(business, date, { service: args.service, teamMember });
+  // A team member who doesn't do the service has no times at all: say why, not "no open times
+  // in the next week" (Framar call 2026-12-04, a Senior Stylist cut asked for with a Creative Director)
+  const doesIt = (day.team || []).some(m => String(m.name).toLowerCase() === String(teamMember || '').toLowerCase());
+  if (teamMember && args.service && (day.team || []).length && !doesIt) {
+    return `${head} ${teamMember} doesn't do ${args.service}.${teamNote(day.team)} If the caller wants ${teamMember}, call lookupService to find the service at their level, then check again.`;
+  }
   if (day.closed) {
     const r = await availability.checkSlot(business, { date, time: '00:00', service: args.service, teamMember });
     return `${head} The shop is closed on ${when}. ${altText(r.alternatives, tz, date)}${memberNote(r.team)} Only offer these times.`;
