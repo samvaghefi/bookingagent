@@ -8,7 +8,6 @@
     "test:unit": "jest tests/unit --runInBand",
     "test:routes": "jest tests/routes --runInBand",
     "test:security": "jest tests/security --runInBand",
-    "test:legacy": "node --test tests/phase1.test.js",
     "test:coverage": "jest --coverage --runInBand",
     "evals": "node evals/run.js"
   },
