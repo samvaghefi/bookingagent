@@ -16,10 +16,16 @@ Multi-tenant AI voice receptionist SaaS. Small businesses get an AI agent that a
 - Calendar: Google Calendar API
 - Payments: Stripe (Checkout Sessions, two-tier pricing)
 - Hosting: Render (https://bookingagent-gmo2.onrender.com)
-- Frontend: React 18 + Babel standalone (no bundler), served from /dashboard
+- Frontend: React 18, bundled by esbuild when the server starts (server/dashboardBundle.js), served from /dashboard
+- CI: GitHub Actions (.github/workflows/test.yml) runs npm test on every push to main and every PR, on the Node version in .node-version. Local Node must be 22+ too (supabase-js needs native WebSocket)
 
 ## Key Files
-- server/index.js — webhook handler, signup routes, billing routes, CORS, dashboard static serving
+- server/index.js — only wires things together: security headers, CORS, body parsers, routers (in order), dashboard, health, startup. Exports app (tests use supertest); listens only when run directly
+- server/webhookRoutes.js — POST /webhook/booking (Vapi tool calls + end-of-call report)
+- server/billingRoutes.js — Stripe billing webhook, Connect webhook, handleCheckoutCompleted (provisioning), /billing/checkout|success|cancel. Mounted before express.json() (raw body)
+- server/depositRoutes.js, signupRoutes.js (/signup), queueRoutes.js (/q, /line), adminOpsRoutes.js (x-admin-key endpoints); Google OAuth callback is in calendarRoutes.js
+- server/jobs.js — background timers (walk-in no-shows every minute, reminders hourly). Each job only changes rows still in the state it expects (reminders are claimed before the text goes out), so two server instances never double-send
+- server/log.js — use log.info/warn/error, never console.* in server/: one JSON line per message in production (level, msg, stack)
 - server/bookingService.js — extractFromToolCall(), saveBooking(), findBusiness()
 - server/calendarService.js — Google Calendar event creation, OAuth flow
 - server/notificationService.js — SMS, email, welcome (mentions plan), internal notification, payment failure
@@ -28,8 +34,8 @@ Multi-tenant AI voice receptionist SaaS. Small businesses get an AI agent that a
 - server/authMiddleware.js — JWT auth; accepts Authorization: Bearer header OR bimbly_session cookie
 - server/authRoutes.js — Google OAuth for dashboard login/logout; split-screen login page
 - server/dashboardRoutes.js — protected /api/* endpoints for dashboard
-- dashboard/index.html — React SPA entry point (loads React 18 + Babel from CDN)
-- dashboard/app.jsx — all dashboard screens: Home, Bookings, Settings, Billing, Onboarding
+- dashboard/index.html — SPA page; the server fills in the bundle's script tag at <!-- dashboard bundle -->
+- dashboard/src/NN-name.jsx — dashboard screens, one file per screen. Joined in name order into ONE scope (no imports between them), then bundled with React. Add a screen as a new numbered file; tests/unit/dashboardBundle.test.js builds it
 - dashboard/style.css — dashboard design system
 - vapi-system-prompt.txt — AI assistant prompt (paste into Vapi manually)
 
@@ -71,10 +77,7 @@ Multi-tenant AI voice receptionist SaaS. Small businesses get an AI agent that a
 - Roll prompt/tool changes out to existing assistants: node scripts/sync-vapi-assistants.js [--dry-run] [--business <id>]
 - Dashboard saves keep the prompt current: syncAiPrompt(businessId) in dashboardRoutes.js (rebuildAndPatchVapiPrompt from the saved shop + services; syncs for one shop run one after another so the last reads the latest data). Fired after PUT /api/business (VAPI_PROMPT_FIELDS, incl. timezone) and every service add/edit/delete/replace. The setup wizard ends with POST /api/onboarding/complete (owner only), which awaits a sync and returns { receptionistUpdated }; on a Vapi error it answers 502 and the wizard stays open with a message. The old regex patcher updateVapiAssistant and the unauthenticated POST /onboarding/complete were removed 2026-11-29
 - {{currentDateTime}} in vapi-system-prompt.txt is replaced by buildSystemPrompt() with Vapi's {{"now" | date: "...", "<tz>"}} (Vapi has no currentDateTime variable; it rendered blank)
-- Tool ID: 97f86d72-3fc7-44bd-82f1-9b76b270023e
-- Tool name: bookAppointment
-- Server URL: https://bookingagent-gmo2.onrender.com/webhook/booking
-- 10 properties: customerName, service, appointmentDate, appointmentTime, specialRequests, customerPhone, callbackNumber, serviceCount, preferredBarber, isNewCustomer
+- All tools' Server URL: https://bookingagent-gmo2.onrender.com/webhook/booking. Tool definitions (names, fields, which are required) are in vapiService.js; the old hand-made tool 97f86d72… is never used
 
 ## Demo account (Framar Salon)
 - demo@bimblyai.com (password sign-in), "Framar Salon", Hair Salon, Pro plan, subscription_status 'active', no Stripe. Menu and prices from framarsalon.com (lengths are estimates), 6 made-up stylists, sample bookings/clients/walk-ins with fictional 555-01xx numbers (reminder_sent true so no texts)
@@ -106,10 +109,10 @@ Multi-tenant AI voice receptionist SaaS. Small businesses get an AI agent that a
 - Settings → Services: rows grouped under category headings; Category / Sub-category inputs (datalist of existing values) on the add and edit rows. POST /api/services puts new services at the end (sort_order max+1); PUT accepts category, subcategory, sort_order. No reorder UI yet
 
 ## Environment Variables (set in Render)
-SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, NODE_ENV, STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_STARTER_PRICE_ID, STRIPE_PRO_PRICE_ID, STRIPE_PRICE_ID (legacy fallback), STRIPE_WEBHOOK_SECRET, JWT_SECRET, RENDER_EXTERNAL_URL
+SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, NODE_ENV, STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_STARTER_PRICE_ID, STRIPE_PRO_PRICE_ID, STRIPE_WEBHOOK_SECRET, JWT_SECRET, RENDER_EXTERNAL_URL
 
 ## Plans file + competitor monitor (one source of truth)
-- dashboard/plans.js (UMD): PLAN_ORDER, PLAN_INFO (name, who, price, teamLimit, features), EVERY_PLAN, teamLimit(). The dashboard loads it before app.jsx (window.BimblyPlans); change plan wording/prices/limits there only
+- dashboard/plans.js (UMD): PLAN_ORDER, PLAN_INFO (name, who, price, teamLimit, features), EVERY_PLAN, teamLimit(). The dashboard page loads it before the app bundle (window.BimblyPlans); change plan wording/prices/limits there only
 - competitor-monitor/bimbly-context.js builds Bimbly's description FROM THE CODE on every run: plans from dashboard/plans.js; SHIPPED features each claimed only while their file/pattern exists; NOT_YET_BUILT items drop out once code matching `appears` exists. When a feature ships: add a SHIPPED entry (and remove it from NOT_YET_BUILT). tests/unit/bimblyContext.test.js fails if a marker stops matching
 - The daily intel prompt (index.js getAiAnalysis) and the research report tell the model everything shipped is live and must not be called missing
 - Competitors: competitor-monitor/competitors.js (14 as of 2026-11-29, incl. AI receptionist products: Booksy AI receptionist, Squire Operator, Square marketplace AI receptionist, SkipCalls, DashBooking). Each: url, pricingUrl?, pages [{label, url, kind?}] for extra pages, newsQuery; `rebaselined` for home/pricing whose URL changed; fetchPages: false for sites that 403 bots (Resurva: news + research report only). The research report is told to read every listed page
@@ -163,8 +166,8 @@ SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_
 - Setup: Render custom domain book.bimblyai.com + GoDaddy CNAME book → bookingagent-gmo2.onrender.com, then set BOOKING_URL in Render
 
 ## Security (server/security.js)
-- helmet headers (no CSP: dashboard uses CDN React/Babel + inline scripts), 'trust proxy' 1, visitor IP = CF-Connecting-IP || req.ip
-- Per-IP rate limits (mountLimiters, before routes): /auth/login 10/15m, /auth/forgot-password 5/h, /auth/reset-password 10/h, /signup(+/google) 10/h, POST /api/book 15/h, POST /q 15/h, GET /deposit 30/15m, /intel/login 10/15m, /admin 30/15m → 429 JSON
+- helmet headers (no CSP yet: the admin console, booking and walk-in pages use inline scripts), 'trust proxy' 1, visitor IP = CF-Connecting-IP || req.ip
+- Per-IP rate limits (mountLimiters, before routes): /auth/login 10/15m, /auth/forgot-password 5/h, /auth/reset-password 10/h, /signup(+/google) 10/h, POST /api/book 15/h, POST /q 15/h, GET /deposit 30/15m, /admin 30/15m → 429 JSON
 - Vapi webhook: VAPI_WEBHOOK_SECRET is sent by Vapi in header x-bimbly-webhook-secret (vapiService.webhookServer() on every tool, new assistants, and prompt syncs). vapiWebhookAuth logs a missing/wrong secret; refuses it (401) only when VAPI_WEBHOOK_ENFORCE=true. After changing the secret: set it in local .env AND Render, run scripts/sync-vapi-assistants.js, then enforce
 - Put user/shop text into HTML only via escapeHtml(); JSON into <script> via jsonForScript()
 - The old unauthenticated calendar links (/auth/google?businessId=, /connect-calendar/:id) were removed; the Google callback only accepts signed 'cal.' / dashboard / signup states
@@ -180,12 +183,12 @@ SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_
 - Not built: a log of which team member changed what (only booked_by on new bookings)
 
 ## Admin console (/admin, for the Bimbly owner)
-- Sign in at /admin/login (dashboard.bimblyai.com/admin). Accounts in admin_accounts (bcrypt), separate from shop sign-ins; create or change with node scripts/create-admin.js --email <e> --password '<pw>' (a new password signs that admin out). Session: httpOnly cookie bimbly_admin, Path=/admin, SameSite=Strict, 12h, JWT { purpose: 'admin', adminId, pwv }. Rate limits: POST /admin/login 10/15m, /admin 120/15m. The older /admin/* endpoints in index.js still use x-admin-key
+- Sign in at /admin/login (dashboard.bimblyai.com/admin). Accounts in admin_accounts (bcrypt), separate from shop sign-ins; create or change with node scripts/create-admin.js --email <e> --password '<pw>' (a new password signs that admin out). Session: httpOnly cookie bimbly_admin, Path=/admin, SameSite=Strict, 12h, JWT { purpose: 'admin', adminId, pwv }. Rate limits: POST /admin/login 10/15m, /admin 120/15m. The older /admin/* endpoints in adminOpsRoutes.js still use x-admin-key
 - server/adminRoutes.js (routes), adminPage.js (HTML + inline JS: Overview, Shops, Pricing calculator), adminData.js (loads data; Twilio texts per shop number with Twilio's price, Stripe paid invoices; both cached 10 min; failures become warnings), adminStats.js (pure buildReport(), tested)
 - call_log table (scripts/migrations/20261129193516_create_admin_console.sql): one row per AI call with Vapi's exact cost. Written by the end-of-call-report webhook (callLog.recordCall) and by callLog.syncFromVapi() (on console load, every 5 min at most). Vapi's plan keeps only 14 days of call history, so call_log is the long-term record; it starts 2026-11-27
 - Shop kinds: demo (lockedAccounts emails), test (businesses.admin_exclude, toggled in the console), unfinished signup (pending / not active), customer. Only customers count in the totals; the others are listed and their costs shown separately
 - Booking channel: source online → online, manual → shop, walk_in → walk-in, anything else → AI call. "From Bimbly" customers = first booking at that shop by AI call or online (matched by phoneKey, else name)
-- Market research tab (server/adminReports.js): lists competitor_report_log rows that have report_html (daily intel from competitor-monitor/index.js + research reports; report_type 'daily'|'research', scripts/migrations/20261130005143_competitor_report_log_report_type.sql), shows one in a sandboxed iframe (GET /admin/reports/:id, CSP sandbox, no scripts) and starts a research report (POST /admin/api/research-report, one at a time per server). researchReport.js saves each report there before emailing it. The older /intel portal (intelRoutes.js) reads the same rows and still works
+- Market research tab (server/adminReports.js): lists competitor_report_log rows that have report_html (daily intel from competitor-monitor/index.js + research reports; report_type 'daily'|'research', scripts/migrations/20261130005143_competitor_report_log_report_type.sql), shows one in a sandboxed iframe (GET /admin/reports/:id, CSP sandbox, no scripts) and starts a research report (POST /admin/api/research-report, one at a time per server). researchReport.js saves each report there before emailing it. (The old /intel portal was removed 2026-12-04; there is no delete for reports in the console)
 - Shop health: adminStats.shopAttention() (pure, tests/unit/adminHealth.test.js) gives each customer shop its warnings: payment failed, cancelled, no AI number, trial ending ≤7 days or ended, empty menu, calls down ≥50% week on week (needs ≥4 the week before) or none in 7 days, dashboard not opened in 14+ days. Unfinished signups get a follow-up note; demo/test shops never. Shown as "Needs attention" on Overview and under each shop. businesses.last_seen_at = last dashboard activity (owner or team), written by authMiddleware.touchLastSeen at most hourly per shop; tracked from 2026-11-29
 - Shops tab: search (name/email), Show (customers, needs attention, trial, paying, unfinished, test, demo, all), plan, sort; choices kept in localStorage. "New customers from Bimbly" = customers whose FIRST booking at the shop was an AI call or online, counted in the period of that first booking (+ "since joining")
 - Calls tab (server/adminCalls.js): every call_log call in the period with outcome from classifyCall(): booked (a booking has its vapi_call_id) > error (ended_reason) > silence > hung up (<20s) > no booking. Detail: transcript, recording, booking. Recordings are in Vapi's PRIVATE storage (r2…/hipaa-recordings/…; the saved recording_url can't be opened): GET /admin/calls/:id/recording asks Vapi GET /call/:id/mono-recording (API key) for a fresh signed link → 302 (player) or streamed WAV (?download=1); only for calls in call_log; gone after Vapi's 14 days. call_log has transcript, summary, recording_url (callLog.toRow) and generated caller_opening (first "User:" line). Vapi summaries are OFF on our assistants (analysis {}), so the list shows caller_opening. Transcripts go back to 2026-11-27 (syncFromVapi({ backfill: true }) re-reads Vapi's 13 days). Migration: scripts/migrations/20261130005725_shop_health_call_quality.sql (applied)
@@ -195,8 +198,8 @@ SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_
 - Unit costs in adminStats RATES (USD_TO_CAD env, default 1.38; Twilio minutes 0.0045 USD; number 1.15 USD/mo; Stripe 2.9% + C$0.30)
 
 ## Dashboard SPA
-- Served at GET /dashboard → dashboard/index.html
-- Static assets at /dashboard/style.css and /dashboard/app.jsx; API_BASE is window.location.origin (same server)
+- Served at GET /dashboard → dashboard/index.html with the bundle /dashboard/app.<hash>.js (built at startup from dashboard/src; a build error stops the server starting, so Render keeps the old version). Check a change locally with npx jest tests/unit/dashboardBundle.test.js
+- Static assets at /dashboard/style.css, /dashboard/plans.js, /dashboard/brand/ (dashboard/src is never served); API_BASE is window.location.origin (same server)
 - Design matches bimblyai.com and the login page (same tokens, fonts, logo). style.css is the design system: use .btn (--primary/--secondary/--ghost/--danger/--danger-outline, --sm), .field + .input/.select/.textarea, .card (Card component with card-head/body/foot), .switch, .badge, .notice. No inline styles for controls
 - Every settings form saves from the card footer (SaveFooter, bottom right, status message on the left). Use api() so server errors are shown; never report success without res.ok. No alert()/confirm(): use toasts (useToast) and ConfirmDialog
 - Token handling: reads ?token= on load, strips from URL, redirects to /auth/dashboard/login if missing (or on 401)
@@ -217,7 +220,7 @@ SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_
 - POST /api/bookings — owner/team member adds a booking by hand (AddBookingDialog on Home and Bookings). Body: customerName, customerPhone?, customerEmail?, service, date YYYY-MM-DD, time HH:MM, teamMember?, notes?, bookedBy (must be a team member or owner_name), textCustomer, force. Saved with source 'manual' + booked_by (scripts/migrations/20261112150808_add_booked_by.sql). Same availability check as calls; not free → 409 { error (names the clash: "Priya Shah already has Mei Silva at 11:30 AM."), reason, alternatives } unless force. Creates the Google Calendar event; texts the customer only if textCustomer
 - GET /api/bookings/check?date&time&service&teamMember (staff allowed): AddBookingDialog's live check (debounced 300ms) → { available, reason, error, alternatives, duration, members [{ name, role, canDo, conflict, conflictShort }] } via checkSlot({ withMembers: true }). The dialog shows "X is free, 11:30 AM – 12:15 PM" or the warning + "Free then instead" members + nearby times, labels the "With" options (free / busy / doesn't do this), and the button becomes "Book anyway" (force)
 - AddBookingDialog client lookup: loads /api/clients; suggestions as you type a name (2+ letters) or phone (3+ digits), arrows/Enter to pick. Picking fills name, phone, their usual service and team member and shows "Returning client" (visits, last visit). A full phone already on file shows "This number belongs to …" to pick from (shared phones are allowed, so it never forces a pick)
-- Booking source labels (bookedByLabel/BookedBy in app.jsx, "Booked by" column): voice/null → "Bimbly · call", online → "Bimbly · online", walk_in → "Walk-in", manual → booked_by name
+- Booking source labels (bookedByLabel/BookedBy in dashboard/src, "Booked by" column): voice/null → "Bimbly · call", online → "Bimbly · online", walk_in → "Walk-in", manual → booked_by name
 - POST /api/bookings/:id/cancel { textCustomer } — status 'cancelled' + cancelled_at (scripts/migrations/20261127182911_add_booking_cancelled_at.sql), removes the Google Calendar event (deleteCalendarEvent), optional cancellation text (sendCancellationSMS). 409 if already cancelled. Cancelled bookings free the time (availability ignores them) and get no reminder. Deposits are left as they are
 - Dashboard cancelling: BookingsTable onBookingChange → "Cancel" button (isCancellable: not cancelled/completed/no-show) + CancelBookingDialog (Keep booking / Cancel booking, text-the-customer switch). On the Bookings page (list and by team member) and the client profile's booking history. Cancelled rows are dimmed and struck through
 - POST /api/bookings/:id/status { status: completed | no-show | confirmed } — 'confirmed' undoes completed/no-show, and restores a cancelled booking if the time is still free (future) or past (clears cancelled_at, re-creates the Google event); other statuses on a cancelled booking → 409. Charging a deposit (POST /no-show, button "Charge deposit") also sets status no-show
@@ -272,7 +275,12 @@ SUPABASE_URL, SUPABASE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, SENDGRID_API_
 - Webhook handles: checkout.session.completed, customer.subscription.deleted, customer.subscription.updated (also syncs plan from the price ID via planForPriceId), invoice.payment_failed
 - STRIPE_WEBHOOK_SECRET: Stripe Dashboard → Developers → Webhooks → endpoint https://bookingagent-gmo2.onrender.com/billing/webhook
 
-## Supabase — businesses table (run in SQL editor if not yet applied)
+## Database migrations
+- scripts/migrations/<version>_<snake_name>.sql, oldest first; names match Supabase's migration history (supabase_migrations.schema_migrations). All 27 applied as of 2026-12-04 (the 8 applied by hand before tracking were checked and recorded as baseline)
+- New migration: apply it with Supabase MCP apply_migration (snake_case name), then save the SQL as scripts/migrations/<version from list_migrations>_<same name>.sql in the same commit
+- Check: node scripts/migration-status.js (needs SUPABASE_SERVICE_ROLE_KEY; uses public.applied_migrations(), service role only) lists each file ✓/✗ and exits 1 if any is not applied. tests/unit/migrationFiles.test.js checks the file names
+
+## Supabase — businesses table (historical; already applied)
 ```sql
 ALTER TABLE businesses
   ADD COLUMN IF NOT EXISTS stripe_customer_id text,
@@ -307,9 +315,6 @@ server/featureMatrix.js is the owner's feature list (admin console → Features)
 2. Add a line at the TOP of CHANGES { date, kind: new|fix|change, text, commit }
 3. Run npx jest tests/unit/featureMatrix.test.js (a new /api route or a staff-access change fails it until the list is updated)
 Internal-only changes (refactors, admin console tweaks nobody in a shop sees) don't need a CHANGES line.
-
-## Next Priorities
-1. Set STRIPE_WEBHOOK_SECRET in Render after creating the webhook endpoint in Stripe Dashboard
 
 ## Known Issues
 - Preferred barber sometimes not captured correctly
