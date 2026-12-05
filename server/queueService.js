@@ -164,7 +164,8 @@ async function autoExpireNoShows() {
     const { error: updateError } = await supabase
       .from('walk_in_queue')
       .update({ status: 'no_show' })
-      .in('id', expiredIds);
+      .in('id', expiredIds)
+      .eq('status', 'notified'); // leave anyone staff served/removed meanwhile
 
     if (updateError) throw updateError;
 

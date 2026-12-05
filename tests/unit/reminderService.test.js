@@ -85,7 +85,7 @@ describe('isLastMinuteBooking', () => {
 // ── sendDueReminders ──────────────────────────────────────────────────────────
 
 describe('sendDueReminders', () => {
-  function buildApp(bookingsResult, businessResult, updateResult = { data: {}, error: null }) {
+  function buildApp(bookingsResult, businessResult, updateResult = { data: [{ id: 'booking-1' }], error: null }) {
     jest.resetModules();
 
     const mockUpdate = jest.fn().mockReturnValue(chain(updateResult));
@@ -156,9 +156,9 @@ describe('sendDueReminders', () => {
     expect(mockSendReminderSMS).not.toHaveBeenCalled();
   });
 
-  test('does not mark reminder_sent when SMS fails', async () => {
+  test('releases the claim when SMS fails', async () => {
     jest.resetModules();
-    const mockUpdate = jest.fn().mockReturnValue(chain({ data: {}, error: null }));
+    const mockUpdate = jest.fn().mockReturnValue(chain({ data: [{ id: 'booking-1' }], error: null }));
     const mockSendReminderSMS = jest.fn().mockResolvedValue(false);
     jest.doMock('@supabase/supabase-js', () => ({
       createClient: () => ({
@@ -171,13 +171,35 @@ describe('sendDueReminders', () => {
     const { sendDueReminders } = require('../../server/reminderService');
 
     expect(await sendDueReminders()).toBe(0);
-    expect(mockUpdate).not.toHaveBeenCalled();
+    // claimed, then released so the next hourly run retries
+    expect(mockUpdate).toHaveBeenNthCalledWith(1, { reminder_sent: true });
+    expect(mockUpdate).toHaveBeenLastCalledWith({ reminder_sent: false });
+  });
+
+  test('does not text when another run already claimed the reminder', async () => {
+    const { sendDueReminders, mockSendReminderSMS } = buildApp(
+      { data: [makeBooking(12)], error: null },
+      { data: [BUSINESS], error: null },
+      { data: [], error: null } // claim matched no row: reminder_sent was already true
+    );
+    expect(await sendDueReminders()).toBe(0);
+    expect(mockSendReminderSMS).not.toHaveBeenCalled();
+  });
+
+  test('does not text when the claim errors', async () => {
+    const { sendDueReminders, mockSendReminderSMS } = buildApp(
+      { data: [makeBooking(12)], error: null },
+      { data: [BUSINESS], error: null },
+      { data: null, error: { message: 'DB down' } }
+    );
+    expect(await sendDueReminders()).toBe(0);
+    expect(mockSendReminderSMS).not.toHaveBeenCalled();
   });
 
   test('continues processing remaining bookings when one throws', async () => {
     jest.resetModules();
     let callCount = 0;
-    const mockUpdate = jest.fn().mockReturnValue(chain({ data: {}, error: null }));
+    const mockUpdate = jest.fn().mockReturnValue(chain({ data: [{ id: 'b' }], error: null }));
     const mockSendReminderSMS = jest.fn().mockImplementation(() => {
       callCount++;
       if (callCount === 1) throw new Error('Twilio error');
@@ -212,7 +234,7 @@ describe('sendDueReminders', () => {
     jest.resetModules();
     const twoBookings = [makeBooking(12, { id: 'b1' }), makeBooking(10, { id: 'b2' })];
     const bizSelectSpy = jest.fn().mockReturnValue(chain({ data: [BUSINESS], error: null }));
-    const mockUpdate = jest.fn().mockReturnValue(chain({ data: {}, error: null }));
+    const mockUpdate = jest.fn().mockReturnValue(chain({ data: [{ id: 'b' }], error: null }));
     const mockSendReminderSMS = jest.fn().mockResolvedValue(true);
     jest.doMock('@supabase/supabase-js', () => ({
       createClient: () => ({
@@ -235,7 +257,7 @@ describe('sendDueReminders', () => {
 describe('maybeScheduleReminder', () => {
   function buildApp() {
     jest.resetModules();
-    const mockUpdate = jest.fn().mockReturnValue(chain({ data: {}, error: null }));
+    const mockUpdate = jest.fn().mockReturnValue(chain({ data: [{ id: 'booking-1' }], error: null }));
     const mockSendReminderSMS = jest.fn().mockResolvedValue(true);
     jest.doMock('@supabase/supabase-js', () => ({
       createClient: () => ({ from: () => ({ update: mockUpdate }) }),
@@ -273,9 +295,9 @@ describe('maybeScheduleReminder', () => {
     expect(mockSendReminderSMS).not.toHaveBeenCalled();
   });
 
-  test('does not mark reminder_sent when SMS fails', async () => {
+  test('releases the claim when SMS fails', async () => {
     jest.resetModules();
-    const mockUpdate = jest.fn().mockReturnValue(chain({ data: {}, error: null }));
+    const mockUpdate = jest.fn().mockReturnValue(chain({ data: [{ id: 'booking-1' }], error: null }));
     jest.doMock('@supabase/supabase-js', () => ({
       createClient: () => ({ from: () => ({ update: mockUpdate }) }),
     }));
@@ -285,6 +307,6 @@ describe('maybeScheduleReminder', () => {
     const { maybeScheduleReminder } = require('../../server/reminderService');
 
     await maybeScheduleReminder(BUSINESS, makeBooking(12));
-    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(mockUpdate).toHaveBeenLastCalledWith({ reminder_sent: false });
   });
 });

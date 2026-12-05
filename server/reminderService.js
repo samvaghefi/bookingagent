@@ -27,21 +27,54 @@ function isLastMinuteBooking(booking, timezone) {
   return hoursUntil > 0 && hoursUntil <= 24;
 }
 
+// ── claim / release ───────────────────────────────────────────────────────────
+// A reminder is claimed BEFORE the text goes out: reminder_sent flips false → true
+// only for the one caller that wins, so two server instances (or an hourly run
+// overlapping a last-minute booking) can never text the same client twice.
+// If the text then fails, the claim is released so the next hourly run retries.
+async function claimReminder(bookingId) {
+  const { data, error } = await supabase
+    .from('bookings')
+    .update({ reminder_sent: true })
+    .eq('id', bookingId)
+    .eq('reminder_sent', false)
+    .select('id');
+  if (error) {
+    console.error(`reminder claim failed for booking ${bookingId}:`, error.message);
+    return false;
+  }
+  return Array.isArray(data) && data.length > 0;
+}
+
+async function releaseReminder(bookingId) {
+  const { error } = await supabase
+    .from('bookings')
+    .update({ reminder_sent: false })
+    .eq('id', bookingId);
+  if (error) console.error(`reminder release failed for booking ${bookingId}:`, error.message);
+}
+
+// Claim, send, release on failure. Returns true when the text went out.
+async function sendOnce(business, booking) {
+  if (!(await claimReminder(booking.id))) return false;
+  let ok = false;
+  try {
+    ok = await sendReminderSMS(business, booking);
+  } finally {
+    if (!ok) await releaseReminder(booking.id);
+  }
+  return ok;
+}
+
 // ── maybeScheduleReminder ─────────────────────────────────────────────────────
 // Call after creating a booking. If the appointment is < 24h away (last-minute),
-// sends the reminder immediately and marks reminder_sent = true.
+// sends the reminder immediately (reminder_sent is set when it is claimed).
 async function maybeScheduleReminder(business, booking) {
   if (booking.reminder_sent) return;
   if (!booking.customer_phone) return;
   if (!isLastMinuteBooking(booking, business.timezone)) return;
 
-  const ok = await sendReminderSMS(business, booking);
-  if (ok) {
-    await supabase
-      .from('bookings')
-      .update({ reminder_sent: true })
-      .eq('id', booking.id);
-  }
+  await sendOnce(business, booking);
 }
 
 // ── sendDueReminders ──────────────────────────────────────────────────────────
@@ -91,14 +124,7 @@ async function sendDueReminders() {
     if (hoursUntil <= 0 || hoursUntil > 24) continue;
 
     try {
-      const ok = await sendReminderSMS(business, booking);
-      if (ok) {
-        await supabase
-          .from('bookings')
-          .update({ reminder_sent: true })
-          .eq('id', booking.id);
-        sent++;
-      }
+      if (await sendOnce(business, booking)) sent++;
     } catch (err) {
       console.error(`sendDueReminders: error for booking ${booking.id}:`, err.message);
     }

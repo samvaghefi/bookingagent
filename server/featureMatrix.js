@@ -106,6 +106,7 @@ const FEATURES = [
 
 // What changed, newest first. Add a line here with every feature or customer-facing fix.
 const CHANGES = [
+  { date: '2026-12-04', kind: 'fix', text: 'Appointment reminder texts can no longer go out twice for the same booking (e.g. during an update of the system), and a failed reminder is retried the next hour', commit: '' },
   { date: '2026-12-04', kind: 'change', text: 'Walk-in check-in form: shop logo, services picked from the menu (one or more, required), team member from a list of who does them (optional)', commit: '' },
   { date: '2026-12-04', kind: 'new', text: 'Walk-ins: "you\'re in line" text with a link to a live "your place in line" page', commit: '' },
   { date: '2026-12-04', kind: 'new', text: 'AI receptionist offers returning callers "the same as last time?" and, asked what\'s on file, says only their last visit\'s service and team member', commit: '' },
