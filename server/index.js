@@ -17,7 +17,10 @@ const path = require('path');
 const cors = require('cors');
 const { createClient } = require('@supabase/supabase-js');
 const { extractFromToolCall, extractBookingInfo, findBusiness, saveBooking } = require('./bookingService');
-const { sendCustomerSMS, sendOwnerEmail, sendWelcomeEmail, sendInternalSignupNotification, sendPaymentFailedEmail } = require('./notificationService');
+const notificationService = require('./notificationService');
+const { sendCustomerSMS, sendOwnerEmail, sendWelcomeEmail, sendInternalSignupNotification, sendPaymentFailedEmail } = notificationService;
+const queueStatusPage = require('./queueStatusPage');
+const { customerUrl } = require('./appUrl');
 const { sendDueReminders, maybeScheduleReminder } = require('./reminderService');
 const { getTokensFromCode, createCalendarEvent, getPrimaryCalendarEmail } = require('./calendarService');
 const { bookedMessage, handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, fillFromCall, identifyCallerReply } = require('./callTools');
@@ -860,6 +863,7 @@ app.get('/q/:businessId', async (req, res) => {
         });
         const data = await res.json();
         if (!res.ok) { alert(data.error || 'Something went wrong.'); btn.disabled = false; btn.textContent = 'Join Queue'; return; }
+        if (data.statusUrl) { window.location.href = data.statusUrl; return; } // their live place in line
         document.getElementById('formCard').innerHTML = '<div class="success"><h2>You\\'re in!</h2><p>You are #' + data.position + ' in the queue.<br>We\\'ll text you when it\\'s your turn.</p></div>';
       } catch { alert('Network error. Please try again.'); btn.disabled = false; btn.textContent = 'Join Queue'; }
     });
@@ -873,7 +877,7 @@ app.post('/q/:businessId', async (req, res) => {
   try {
     const { data: business, error } = await supabase
       .from('businesses')
-      .select('queue_enabled')
+      .select('name, queue_enabled, twilio_phone')
       .eq('id', req.params.businessId)
       .single();
     if (error || !business) return res.status(404).json({ error: 'Business not found.' });
@@ -886,12 +890,45 @@ app.post('/q/:businessId', async (req, res) => {
     const result = await queueService.joinQueue(req.params.businessId, {
       customerName, customerPhone, service, preferredBarber,
     });
-    res.json({ position: result.position, entry: result.entry });
+    // Their live "place in line" page, texted to them and opened right away by the form
+    const token = result.entry.queue_status_token;
+    const statusUrl = token ? customerUrl(`/line/${token}`) : null;
+    if (statusUrl && business.twilio_phone) {
+      await notificationService.sendQueueJoinedSMS({
+        customerPhone, customerName, businessName: business.name, position: result.position, url: statusUrl, fromPhone: business.twilio_phone,
+      });
+    }
+    res.json({ position: result.position, statusUrl }); // not the row: it has their phone number
   } catch (err) {
     console.error('POST /q/:businessId error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
+
+// ── Walk-in "your place in line" page (public, by unguessable token) ─────────
+app.get('/line/:token', async (req, res) => {
+  try {
+    const found = await queueService.statusByToken(req.params.token);
+    if (!found) return res.status(404).send('This link is not valid. Please ask at the front desk.');
+    const { data: business } = await supabase.from('businesses').select('name, address, logo_url').eq('id', found.entry.business_id).single();
+    res.set('Cache-Control', 'no-store').send(queueStatusPage.page(business || {}, req.params.token));
+  } catch (err) {
+    console.error('GET /line/:token error:', err.message);
+    res.status(500).send('Something went wrong. Please ask at the front desk.');
+  }
+});
+
+app.get('/line/:token/data', async (req, res) => {
+  try {
+    const found = await queueService.statusByToken(req.params.token);
+    if (!found) return res.status(404).json({ error: 'Not found' });
+    res.set('Cache-Control', 'no-store').json(queueStatusPage.queueView(found.queue, found.entry));
+  } catch (err) {
+    console.error('GET /line/:token/data error:', err.message);
+    res.status(500).json({ error: 'Something went wrong' });
+  }
+});
+
 
 // ── GET /health ──────────────────────────────────────────────────────────────
 app.get('/health', (req, res) => {

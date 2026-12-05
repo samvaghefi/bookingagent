@@ -69,6 +69,7 @@ const FEATURES = [
   { area: 'Walk-ins', feature: 'See who is waiting', owner: 'yes', team: 'yes', routes: ['GET /api/queue'] },
   { area: 'Walk-ins', feature: 'Mark a walk-in served or no-show', owner: 'yes', team: 'yes', routes: ['POST /api/queue/:id/serve', 'POST /api/queue/:id/no-show'] },
   { area: 'Walk-ins', feature: 'Text "you\'re up next" (Notify)', owner: 'yes', team: 'no', routes: ['POST /api/queue/:id/notify'] },
+  { area: 'Walk-ins', feature: '"You\'re in line" text with a live "your place in line" page for the customer', owner: 'auto', team: 'auto', note: 'Sent when they check in; the check-in form opens the page too. Shop name, address and logo; everyone in line as first name + last initial, their own row highlighted; view only. Refreshes every 15 seconds.' },
   { area: 'Walk-ins', feature: 'Remove someone from the line', owner: 'yes', team: 'no', routes: ['POST /api/queue/:id/remove'] },
 
   // ── Clients ────────────────────────────────────────────────────
@@ -104,6 +105,7 @@ const FEATURES = [
 
 // What changed, newest first. Add a line here with every feature or customer-facing fix.
 const CHANGES = [
+  { date: '2026-12-04', kind: 'new', text: 'Walk-ins: "you\'re in line" text with a link to a live "your place in line" page', commit: '' },
   { date: '2026-12-04', kind: 'new', text: 'AI receptionist offers returning callers "the same as last time?" and, asked what\'s on file, says only their last visit\'s service and team member', commit: '' },
   { date: '2026-12-04', kind: 'new', text: 'AI receptionist recognises returning callers by caller ID ("Am I speaking with Sarah?"), no longer asks "is this your first visit?", and keeps spelled names letter for letter', commit: '' },
   { date: '2026-12-04', kind: 'fix', text: 'AI receptionist: no longer reads out prices nobody asked for (e.g. all three stylist levels); no date said before checking the schedule, phone number asked once, callers who won\'t give a name still booked, goodbye said once', commit: '' },

@@ -55,6 +55,7 @@ const limiters = {
   '/api/book':             limiter({ windowMinutes: 60, max: 15, message: 'Too many booking attempts. Please call the shop or try again later.' }),
   '/q':                    limiter({ windowMinutes: 60, max: 15, message: 'Too many check-ins from this device. Please ask at the front desk.' }),
   '/deposit':              limiter({ windowMinutes: 15, max: 30, methods: ['GET'] }),
+  '/line':                 limiter({ windowMinutes: 15, max: 150, methods: ['GET'] }), // place-in-line page refreshes every 15s
   '/intel/login':          limiter({ windowMinutes: 15, max: 10 }),
   '/admin/login':          limiter({ windowMinutes: 15, max: 10, methods: ['POST'] }),
   '/admin':                limiter({ windowMinutes: 15, max: 120, methods: ['GET', 'POST', 'PUT', 'DELETE'] }), // console + x-admin-key endpoints

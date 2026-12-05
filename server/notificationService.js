@@ -374,6 +374,21 @@ async function sendQueueReadySMS(customerPhone, customerName, businessName, from
   }
 }
 
+// ── sendQueueJoinedSMS ────────────────────────────────────────────────────────
+// "You're in line" with the link to their live place-in-line page. Never throws:
+// joining the line must work even if the text fails.
+async function sendQueueJoinedSMS({ customerPhone, customerName, businessName, position, url, fromPhone }) {
+  const body = require('./queueStatusPage').joinedMessage({ customerName, businessName, position, url });
+  try {
+    await twilioClient.messages.create({ body, from: fromPhone, to: customerPhone });
+    console.log(`📱 Queue joined SMS sent to ${customerPhone}`);
+    return true;
+  } catch (error) {
+    console.error('Queue joined SMS error:', error.message);
+    return false;
+  }
+}
+
 // ── sendReminderSMS ───────────────────────────────────────────────────────────
 // Sends a 24-hour reminder SMS to the customer.
 async function sendReminderSMS(business, booking) {
@@ -473,6 +488,7 @@ module.exports = { isFictionalNumber,
   sendPaymentFailedEmail,
   sendDepositSMS,
   sendQueueReadySMS,
+  sendQueueJoinedSMS,
   sendReminderSMS,
 };
 

@@ -1,6 +1,12 @@
 const { createClient } = require('@supabase/supabase-js');
 const notificationService = require('./notificationService');
+const crypto = require('crypto');
 const { ensureClient } = require('./clientService');
+
+// Unguessable token for the walk-in's "your place in line" page (/line/<token>)
+function newStatusToken() {
+  return crypto.randomBytes(18).toString('base64url');
+}
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -21,6 +27,7 @@ async function joinQueue(businessId, { customerName, customerPhone, service, pre
       service: service || null,
       preferred_barber: preferredBarber || null,
       status: 'waiting',
+      queue_status_token: newStatusToken(),
     })
     .select()
     .single();
@@ -34,6 +41,23 @@ async function joinQueue(businessId, { customerName, customerPhone, service, pre
   const position = queue.findIndex(e => e.id === entry.id) + 1;
 
   return { entry, position };
+}
+
+/**
+ * The walk-in for a "your place in line" page token, with the shop's active line.
+ * null when the token is unknown. Only entries from the last 24 hours, like the line.
+ */
+async function statusByToken(token) {
+  if (!/^[A-Za-z0-9_-]{20,40}$/.test(String(token || ''))) return null;
+  const { data: entry, error } = await supabase
+    .from('walk_in_queue')
+    .select('id, business_id, customer_name, status, created_at')
+    .eq('queue_status_token', token)
+    .maybeSingle();
+  if (error) throw error;
+  if (!entry) return null;
+  const queue = await getActiveQueue(entry.business_id);
+  return { entry, queue };
 }
 
 /**
@@ -150,4 +174,4 @@ async function autoExpireNoShows() {
   }
 }
 
-module.exports = { joinQueue, getActiveQueue, notifyCustomer, autoExpireNoShows };
+module.exports = { joinQueue, getActiveQueue, notifyCustomer, autoExpireNoShows, statusByToken, newStatusToken };

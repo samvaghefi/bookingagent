@@ -41,6 +41,7 @@ const SHIPPED = [
   { feature: 'Blocked time (one-off or weekly, whole shop or one team member)', file: 'server/calendarRoutes.js', pattern: /calendar_blocks/ },
   { feature: 'AI receptionist recognises returning callers by caller ID and greets them by first name ("Am I speaking with Sarah?"), without sharing anything on file', file: 'server/callTools.js', pattern: /function identifyCallerReply/ },
   { feature: 'AI receptionist offers returning callers "the same as last time?" (the service and team member from their last visit)', file: 'server/callTools.js', pattern: /function sameAsLastTimeLines/ },
+  { feature: 'Walk-ins get a "you\'re in line" text with a link to a live "your place in line" page (shop-branded, updates by itself, first names only)', file: 'server/queueStatusPage.js', pattern: /function queueView/ },
   { feature: 'Client list (CRM) built automatically from calls, online and walk-in bookings, with visit history', file: 'server/clientService.js', pattern: /ensureClient/ },
   { feature: 'Dashboard: add, edit (time, length, services), reassign, cancel bookings; client lookup and live clash warnings with "book anyway"', file: 'server/dashboardRoutes.js', pattern: /\/api\/bookings\/check/ },
   { feature: 'Team member dashboard sign-ins with limited access (Starter and Pro)', file: 'server/staffAccess.js', pattern: /STAFF_PLANS/ },
@@ -58,7 +59,6 @@ const SHIPPED = [
 const NOT_YET_BUILT = [
   { feature: 'Automatic Google review request texts after a visit', appears: /reviewRequest|review_request|sendReviewSMS/ },
   { feature: 'Reserve with Google integration', appears: /reserve.?with.?google/i },
-  { feature: 'Live "your place in line" page for people waiting in the queue, linked from a "you\'re in line" text when they join (the line itself and the "you\'re up" text already exist)', appears: /queueStatusPage|queue_status_token|sendQueueJoinedSMS/ },
   { feature: 'Private client notes from the owner and team members that the voice AI reads silently when booking (extra time, their usual team member, a buffer for late arrivals) and never says to the caller', appears: /aiClientNotes|ai_notes|clientNotesForAI/ },
   { feature: 'Multi-shop / franchise plan: a head office account that sees every location\'s performance and schedule in one place', appears: /headOffice|head_office|organization_id/ },
   { feature: 'Square as a second payment processor: shops connect their own Square account (instead of Stripe) for online payments, no-show deposits and refunds', appears: /squareOAuth|square_merchant_id|connectSquare/ },

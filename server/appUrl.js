@@ -19,7 +19,7 @@ const WEBSITE_URL = 'https://bimblyai.com';
 // (a shop with one of these as its slug still works at /book/<slug>)
 const RESERVED = new Set([
   'api', 'auth', 'billing', 'book', 'dashboard', 'deposit', 'login', 'logout',
-  'q', 'signup', 'webhook', 'admin', 'favicon.ico', 'robots.txt', 'legal', 'pay',
+  'q', 'signup', 'webhook', 'admin', 'favicon.ico', 'robots.txt', 'legal', 'pay', 'line',
 ]);
 
 function trim(url) {
@@ -109,7 +109,7 @@ function hostRouting() {
       if (onRender || (custom && reqHost === host)) {
         const long = req.path.match(/^\/book\/([a-z0-9-]+)\/?$/);
         if (long) return res.redirect(301, `${bookingPageUrl(long[1])}${query}`);
-        if (/^\/(deposit|q|pay)\/[^/]+\/?$/.test(req.path)) return res.redirect(301, `${book.url}${req.path}${query}`);
+        if (/^\/(deposit|q|pay|line)\/[^/]+\/?$/.test(req.path)) return res.redirect(301, `${book.url}${req.path}${query}`);
       }
     }
 
