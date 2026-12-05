@@ -66,7 +66,7 @@ const NOT_YET_BUILT = [
   { feature: 'Self-serve choice of AI languages (English only by default; Korean can be switched on for a shop by hand)', appears: /LanguagePicker|supported_languages.*select/ },
 ];
 
-const SCAN_FILES = ['server', 'dashboard'].flatMap(dir => {
+const SCAN_FILES = ['server', 'dashboard', 'dashboard/src'].flatMap(dir => {
   try { return fs.readdirSync(path.join(ROOT, dir)).filter(f => /\.(js|jsx)$/.test(f)).map(f => `${dir}/${f}`); } catch { return []; }
 });
 const appearsInCode = re => SCAN_FILES.some(f => re.test(read(f)));

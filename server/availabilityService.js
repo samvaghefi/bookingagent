@@ -27,7 +27,7 @@ const DEFAULT_TZ = 'America/Toronto';
 const DEFAULT_DURATION = 30;
 const SLOT_STEP = 30;
 // What Settings → Hours shows (and saves) for a day with nothing stored yet.
-// Must match DEFAULT_HOURS in dashboard/app.jsx so the owner, the AI and the
+// Must match DEFAULT_HOURS in dashboard/src/08-settings.jsx so the owner, the AI and the
 // booking page all agree.
 const DEFAULT_DAY_HOURS = { open: '09:00', close: '18:00', closed: false };
 

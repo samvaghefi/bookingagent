@@ -3,7 +3,7 @@
  *
  * ONE SOURCE OF TRUTH, used by:
  *   - the dashboard (Billing page, Settings → Team limit, setup wizard): loaded by
- *     dashboard/index.html before app.jsx, as window.BimblyPlans
+ *     dashboard/index.html before the app bundle, as window.BimblyPlans
  *   - the competitor monitor (competitor-monitor/bimbly-context.js): require()d, so
  *     the daily intel email and research report always describe what's really sold
  *

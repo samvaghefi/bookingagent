@@ -1,5 +1,5 @@
 // Tests set their own env (tests/setup.js): never load the real .env there
-if (process.env.NODE_ENV !== 'test') require('dotenv').config();
+if (process.env.NODE_ENV !== 'test') require('dotenv').config({ quiet: true });
 // Env vars: see CLAUDE.md → Environment Variables. Startup warns about missing ones.
 const express = require('express');
 const path = require('path');
@@ -56,12 +56,11 @@ app.use(require('./adminRoutes'));
 app.use(require('./adminOpsRoutes'));
 
 // ── Dashboard SPA ─────────────────────────────────────────────────────────────
-// Serve dashboard static files (JS, CSS) under /dashboard/
-app.use('/dashboard', express.static(path.join(__dirname, '..', 'dashboard')));
-// Catch-all: any /dashboard/* route serves the React app
-app.get('/dashboard', (req, res) => {
-  res.sendFile(path.join(__dirname, '..', 'dashboard', 'index.html'));
-});
+// The page + the app bundle (built from dashboard/src at startup), then static
+// files (style.css, plans.js, brand/). src/ is source only and never served.
+app.use(require('./dashboardBundle').routes(express));
+app.use('/dashboard/src', (req, res) => res.status(404).end());
+app.use('/dashboard', express.static(path.join(__dirname, '..', 'dashboard'), { index: false }));
 app.get('/dashboard/login', (req, res) => {
   res.redirect(require('./appUrl').loginUrl());
 });
