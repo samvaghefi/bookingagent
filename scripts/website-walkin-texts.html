@@ -1,0 +1,38 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=390">
+<!-- Source of bimblyai-website/assets/dashboard/walkin-texts.webp (Features → Walk-ins). The two texts are
+     copied word for word from queueStatusPage.joinedMessage() and notificationService (queue notify);
+     update them here if those change. Screenshot at 390x844, 2x: see scripts/website-screenshots.mjs. -->
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 390px; height: 844px; background: #fff; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; color: #000; display: flex; flex-direction: column; }
+  .status { height: 50px; display: flex; justify-content: space-between; align-items: center; padding: 14px 30px 0; font-weight: 600; font-size: 16px; }
+  .status .icons { display: flex; gap: 6px; align-items: center; }
+  .bars { display: flex; gap: 2px; align-items: flex-end; } .bars i { width: 3px; background: #000; border-radius: 1px; display: block; }
+  .batt { width: 25px; height: 12px; border: 1.5px solid #999; border-radius: 4px; padding: 1.5px; } .batt i { display: block; height: 100%; width: 75%; background: #000; border-radius: 1.5px; }
+  .head { padding: 8px 16px 12px; border-bottom: 0.5px solid #d8d8dc; text-align: center; background: #f7f7f8; }
+  .back { position: absolute; left: 14px; top: 76px; color: #0a7cff; font-size: 30px; line-height: 1; font-weight: 300; }
+  .avatar { width: 54px; height: 54px; border-radius: 50%; margin: 0 auto 6px; background: linear-gradient(#a5abb8, #858b98); color: #fff; display: grid; place-items: center; }
+  .avatar svg { width: 30px; height: 30px; }
+  .who { font-size: 13px; color: #000; }
+  .thread { flex: 1; padding: 14px 14px; display: flex; flex-direction: column; gap: 6px; }
+  .when { text-align: center; font-size: 12px; color: #8a8a8e; margin: 10px 0 6px; } .when b { font-weight: 600; }
+  .bubble { max-width: 78%; background: #e9e9eb; border-radius: 19px; padding: 9px 14px; font-size: 17px; line-height: 1.3; letter-spacing: -0.2px; }
+  .bubble a { color: #0a7cff; text-decoration: underline; word-break: break-all; }
+  .bar { padding: 8px 12px 30px; display: flex; gap: 10px; align-items: center; }
+  .plus { width: 34px; height: 34px; border-radius: 50%; background: #e9e9eb; display: grid; place-items: center; color: #7c7c80; font-size: 24px; }
+  .field { flex: 1; height: 36px; border: 1px solid #d1d1d6; border-radius: 18px; padding: 0 14px; display: flex; align-items: center; color: #b0b0b5; font-size: 16px; }
+</style></head><body>
+  <div class="status"><span>3:12</span><span class="icons"><span class="bars"><i style="height:4px"></i><i style="height:6px"></i><i style="height:8px"></i><i style="height:10px"></i></span><span class="batt"><i></i></span></span></div>
+  <div class="head">
+    <span class="back">‹</span>
+    <div class="avatar"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8.5" r="4.5"/><path d="M3.5 21c.8-4.4 4.2-7 8.5-7s7.7 2.6 8.5 7z"/></svg></div>
+    <div class="who">(647) 555-0148 ›</div>
+  </div>
+  <div class="thread">
+    <div class="when"><b>Text Message</b><br>Today 2:53 PM</div>
+    <div class="bubble">Hi Jordan, you're #3 in line at Fade Room. See your place live: <a>https://book.bimblyai.com/line/kQ7vR2xTn9LmW4pZbE8sYc3J</a> We'll text you when it's your turn.</div>
+    <div class="when">Today 3:12 PM</div>
+    <div class="bubble">Hi Jordan, it's your turn at Fade Room! Please come to the front now.</div>
+  </div>
+  <div class="bar"><span class="plus">+</span><span class="field">Text Message</span></div>
+</body></html>

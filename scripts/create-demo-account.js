@@ -38,6 +38,8 @@ const { createClient } = require('@supabase/supabase-js');
 const { DateTime } = require('luxon');
 const { provisionPhoneNumber } = require('../server/twilioProvisioningService');
 const { createVapiAssistant, attachPhoneNumber, rebuildAndPatchVapiPrompt } = require('../server/vapiService');
+const { newStatusToken } = require('../server/queueService');
+const { customerUrl } = require('../server/appUrl');
 
 const args = process.argv.slice(2);
 const flag = name => args.includes(name);
@@ -1360,6 +1362,8 @@ function makeBookings(businessId, clients, hoursByDay, services) {
         preferred_barber: i === 2 ? null : member.name, status,
         created_at: now.minus({ minutes: mins }).toUTC().toISO(),
         notified_at: status === 'notified' ? now.minus({ minutes: 2 }).toUTC().toISO() : null,
+        // so each has a "your place in line" page (/line/<token>), like a real check-in
+        queue_status_token: newStatusToken(),
       });
     });
   }
@@ -1413,6 +1417,8 @@ async function seedData(business) {
     await must(supabase.from('bookings').insert(bookings.slice(i, i + 200)), 'insert bookings');
   }
   if (walkIns.length) await must(supabase.from('walk_in_queue').insert(walkIns), 'insert walk-ins');
+  const lastInLine = walkIns.filter(w => w.queue_status_token).pop();
+  if (lastInLine) console.log(`🚶 Place-in-line page of the last walk-in: ${customerUrl('/line/' + lastInLine.queue_status_token)}`);
 
   const blocks = await supabase.from('calendar_blocks').insert(P.blocks(id));
   if (blocks.error) console.warn('⚠️  Blocked time not added:', blocks.error.message);
