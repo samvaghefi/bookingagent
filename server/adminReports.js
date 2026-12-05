@@ -9,7 +9,7 @@
  *   report_type 'research' — competitor-monitor/researchReport.js, on demand
  *   report_type 'pricing'  — competitor-monitor/pricingReport.js, on demand: Bimbly's
  *                            plans vs every competitor's tiers + pricing-model advice
- * Same rows as the older /intel portal (server/intelRoutes.js), which still works.
+ * (Replaced the old /intel portal, removed 2026-12-04.)
  *
  *   GET  /admin/api/reports?type=all|daily|research|pricing  list (no HTML)
  *   GET  /admin/reports/:id                          one report's HTML, for the console's iframe

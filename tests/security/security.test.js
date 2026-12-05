@@ -112,44 +112,26 @@ describe('session cookie secure flag', () => {
   });
 });
 
-// ── Debug logging: verify no credential exposure ──────────────────────────────
+// ── Removed endpoints ─────────────────────────────────────────────────────────
+// /api/businesses (unauthenticated CRUD) and the old /intel portal are gone.
 
-describe('intel login route has no debug credential logging', () => {
-  const fs = require('fs');
-  const path = require('path');
-  const intelSource = fs.readFileSync(
-    path.join(__dirname, '../../server/intelRoutes.js'), 'utf8'
-  );
+describe('removed endpoints stay removed', () => {
+  const request = require('supertest');
+  let app;
+  beforeAll(() => { app = require('../../server/index'); });
 
-  test('no DEBUG LOGIN console.log in intelRoutes.js', () => {
-    expect(intelSource).not.toMatch(/DEBUG LOGIN/);
+  test('GET /api/businesses needs a dashboard sign-in', async () => {
+    const res = await request(app).get('/api/businesses');
+    expect(res.status).toBe(401);
   });
 
-  test('no password substring logging (first N chars pattern)', () => {
-    // Ensure we removed the .substring(0, 6) password leaking pattern
-    expect(intelSource).not.toMatch(/INTEL_PASSWORD.*substring/);
-  });
-});
-
-// ── Removed endpoints: unauthenticated /api/businesses ───────────────────────
-
-describe('legacy unauthenticated /api/businesses endpoints are removed', () => {
-  const fs = require('fs');
-  const path = require('path');
-  const indexSource = fs.readFileSync(
-    path.join(__dirname, '../../server/index.js'), 'utf8'
-  );
-
-  test('GET /api/businesses (list all) route is removed', () => {
-    // Should not find the unprotected handler
-    expect(indexSource).not.toMatch(/app\.get\(['"]\/api\/businesses['"]/);
+  test('POST /api/businesses needs a dashboard sign-in', async () => {
+    const res = await request(app).post('/api/businesses').send({ name: 'x' });
+    expect(res.status).toBe(401);
   });
 
-  test('POST /api/businesses (create with raw req.body) route is removed', () => {
-    expect(indexSource).not.toMatch(/app\.post\(['"]\/api\/businesses['"]/);
-  });
-
-  test('PATCH /api/businesses/:id (update with raw req.body) route is removed', () => {
-    expect(indexSource).not.toMatch(/app\.patch\(['"]\/api\/businesses\//);
+  test('the /intel portal is gone', async () => {
+    expect((await request(app).get('/intel')).status).toBe(404);
+    expect((await request(app).post('/intel/login').send({})).status).toBe(404);
   });
 });

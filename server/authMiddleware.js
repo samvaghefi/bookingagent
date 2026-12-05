@@ -27,7 +27,6 @@ const SKIP_PATHS = [
   '/auth/forgot-password',
   '/auth/forgot-password-page',
   '/auth/reset-password',
-  '/api/businesses',   // legacy internal endpoints (secured at network level)
 ];
 
 // Admin console → shop health: when the shop last used its dashboard (owner or team).

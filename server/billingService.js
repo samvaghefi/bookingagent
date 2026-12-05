@@ -16,7 +16,7 @@ const BASE_URL = process.env.BASE_URL || 'https://bookingagent-gmo2.onrender.com
 function priceIds() {
   const isTest = process.env.TEST_MODE === 'true';
   return {
-    solo:    isTest ? process.env.STRIPE_TEST_SOLO_PRICE_ID    : (process.env.STRIPE_SOLO_PRICE_ID    || process.env.STRIPE_PRICE_ID),
+    solo:    isTest ? process.env.STRIPE_TEST_SOLO_PRICE_ID    : process.env.STRIPE_SOLO_PRICE_ID,
     starter: isTest ? process.env.STRIPE_TEST_STARTER_PRICE_ID : process.env.STRIPE_STARTER_PRICE_ID,
     pro:     isTest ? process.env.STRIPE_TEST_PRO_PRICE_ID     : process.env.STRIPE_PRO_PRICE_ID,
   };

@@ -10,6 +10,4 @@ process.env.GOOGLE_CLIENT_ID      = 'test-client-id';
 process.env.GOOGLE_CLIENT_SECRET  = 'test-client-secret';
 process.env.NODE_ENV              = 'test';
 process.env.ADMIN_SECRET          = 'test-admin-secret';
-process.env.INTEL_USERNAME        = 'admin';
-process.env.INTEL_PASSWORD        = 'test-password';
 process.env.RENDER_EXTERNAL_URL   = 'http://localhost:3000';

@@ -8,7 +8,7 @@ const jwt = require('jsonwebtoken');
 const { createClient } = require('@supabase/supabase-js');
 const { DateTime } = require('luxon');
 const authMiddleware = require('./authMiddleware');
-const { getAuthUrl, revokeTokens } = require('./calendarService');
+const { getAuthUrl, revokeTokens, getTokensFromCode, getPrimaryCalendarEmail } = require('./calendarService');
 const availability = require('./availabilityService');
 
 const router = express.Router();
@@ -200,6 +200,60 @@ router.get('/api/calendar/week', authMiddleware, async (req, res) => {
     res.status(500).json({ error: 'Could not load your calendar.' });
   }
 });
+
+// ── Google OAuth callback (public: Google redirects the browser here) ─────────
+// The old unauthenticated links (/connect-calendar/:businessId, /auth/google?businessId=)
+// were removed: anyone knowing a shop's id could attach their own Google Calendar and
+// receive its bookings. Shops connect from the dashboard (Settings → Calendar).
+
+// Google OAuth - callback
+router.get('/auth/google/callback', async (req, res) => {
+  const { code, state = '', error: oauthError } = req.query;
+
+  // Dashboard "Connect Google Calendar" button: state is 'cal.' + signed JWT
+  if (String(state).startsWith('cal.')) {
+    const back = status => res.redirect(303, `${require('./appUrl').dashboardUrl({ calendar: status })}#/settings/calendar`);
+    let payload;
+    try {
+      payload = jwt.verify(String(state).slice(4), process.env.JWT_SECRET);
+      if (payload.purpose !== 'calendar-connect' || !payload.businessId) throw new Error('wrong purpose');
+    } catch (err) {
+      console.warn('⚠️  Calendar connect: bad or expired state:', err.message);
+      return back('expired');
+    }
+    if (oauthError || !code) return back('cancelled');
+    try {
+      const tokens = await getTokensFromCode(code);
+      if (!tokens.refresh_token) {
+        console.warn('⚠️  Calendar connect: Google returned no refresh token for', payload.businessId);
+        return back('failed');
+      }
+      const email = await getPrimaryCalendarEmail(tokens);
+      const updates = {
+        google_access_token: tokens.access_token,
+        google_refresh_token: tokens.refresh_token,
+        google_token_expiry: tokens.expiry_date ? new Date(tokens.expiry_date).toISOString() : null,
+      };
+      let { error } = await supabase.from('businesses').update({ ...updates, google_calendar_email: email }).eq('id', payload.businessId);
+      if (error && /google_calendar_email/.test(error.message || '')) {
+        // Column not migrated yet — save the connection without the email
+        ({ error } = await supabase.from('businesses').update(updates).eq('id', payload.businessId));
+      }
+      if (error) throw error;
+      console.log('✅ Google Calendar connected from dashboard for business:', payload.businessId);
+      return back('connected');
+    } catch (err) {
+      console.error('❌ Calendar connect failed:', err.message);
+      return back('failed');
+    }
+  }
+
+  // Anything else (e.g. the removed legacy link) is refused: the state must be signed
+  console.warn('⚠️  Google callback with an unsigned state refused');
+  res.status(400).send('This link is no longer valid. Connect Google Calendar from your dashboard: Settings → Calendar.');
+});
+
+
 
 module.exports = router;
 module.exports.validateBlock = validateBlock;
