@@ -106,6 +106,10 @@ const FEATURES = [
 
 // What changed, newest first. Add a line here with every feature or customer-facing fix.
 const CHANGES = [
+  { date: '2026-12-04', kind: 'change', text: 'Website: new colourful look on Home, Features, Pricing, About, Contact and Resources (blue page tops, barber-pole stripes, colour sections, stickers, real dashboard screenshots on colour blocks); Home shows a day with Bimbly screen by screen, Resources guides are colour cards', commit: 'site b00a598..d54ed73' },
+  { date: '2026-12-04', kind: 'change', text: 'Website Features page: walk-ins show the customer\'s side (QR sign, check-in form, texts, place in line); playable returning-caller call; Fade Room logo in the customer screenshots', commit: 'site f829e0f..d9d95a7' },
+  { date: '2026-12-04', kind: 'change', text: 'Website brought up to date with the app: online payments (Payments replaces Deposits), returning callers, walk-in "you\'re in line" text and live place-in-line page, team email invites; fresh screenshots', commit: 'site 61fc225' },
+  { date: '2026-12-04', kind: 'fix', text: 'Dashboard: opening a booking\'s Actions menu blanked the page for about 25 minutes after the dashboard build change; fixed and covered by a test', commit: '9b52b4d' },
   { date: '2026-12-04', kind: 'fix', text: 'Appointment reminder texts can no longer go out twice for the same booking (e.g. during an update of the system), and a failed reminder is retried the next hour', commit: '' },
   { date: '2026-12-04', kind: 'change', text: 'Walk-in check-in form: shop logo, services picked from the menu (one or more, required), team member from a list of who does them (optional)', commit: '' },
   { date: '2026-12-04', kind: 'new', text: 'Walk-ins: "you\'re in line" text with a link to a live "your place in line" page', commit: '' },
