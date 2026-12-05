@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 /**
  * Call quality in the admin console (Calls tab): every AI call with how it ended,
@@ -155,7 +156,7 @@ function mountCallRoutes(router, requireAdmin) {
       file.data.on('error', () => res.destroy());
       file.data.pipe(res);
     } catch (err) {
-      console.error('GET /admin/calls/:id/recording error:', err.message);
+      log.error('GET /admin/calls/:id/recording error:', err.message);
       if (!res.headersSent) res.status(502).send('Couldn’t get the recording from Vapi. Try again in a minute.');
     }
   });
@@ -165,7 +166,7 @@ function mountCallRoutes(router, requireAdmin) {
     try {
       res.json(await loadCalls(String(req.query.period || 'this_month')));
     } catch (err) {
-      console.error('GET /admin/api/calls error:', err.message);
+      log.error('GET /admin/api/calls error:', err.message);
       res.status(500).json({ error: 'Couldn’t load the calls just now. Try again in a minute.' });
     }
   });
@@ -178,7 +179,7 @@ function mountCallRoutes(router, requireAdmin) {
       if (!call) return res.status(404).json({ error: 'Call not found.' });
       res.json(call);
     } catch (err) {
-      console.error('GET /admin/api/calls/:id error:', err.message);
+      log.error('GET /admin/api/calls/:id error:', err.message);
       res.status(500).json({ error: 'Couldn’t load this call. Try again in a minute.' });
     }
   });

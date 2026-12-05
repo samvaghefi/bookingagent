@@ -1,3 +1,4 @@
+const log = require('./log');
 const jwt = require('jsonwebtoken');
 const { createClient } = require('@supabase/supabase-js');
 const { planAllowsStaff, isStaffAllowed, passwordVersion } = require('./staffAccess');
@@ -39,7 +40,7 @@ function touchLastSeen(businessId, now = Date.now()) {
   Promise.resolve()
     .then(() => supabase.from('businesses').update({ last_seen_at: new Date(now).toISOString() }).eq('id', businessId))
     .then(r => { if (r && r.error) throw r.error; })
-    .catch(err => console.error('last_seen_at write failed:', err.message));
+    .catch(err => log.error('last_seen_at write failed:', err.message));
   return true;
 }
 

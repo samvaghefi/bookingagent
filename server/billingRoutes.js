@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 // Stripe: subscription checkout + provisioning (checkout.session.completed),
 // the billing webhook, the Stripe Connect webhook (shops' own accounts), and the
@@ -25,7 +26,7 @@ const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY
 async function handleCheckoutCompleted(session) {
   const businessId = session.metadata?.business_id;
   if (!businessId) {
-    console.error('❌ No business_id in checkout session metadata');
+    log.error('❌ No business_id in checkout session metadata');
     return;
   }
 
@@ -36,7 +37,7 @@ async function handleCheckoutCompleted(session) {
     .single();
 
   if (!business) {
-    console.error('❌ Business not found for checkout session:', businessId);
+    log.error('❌ Business not found for checkout session:', businessId);
     return;
   }
 
@@ -50,7 +51,7 @@ async function handleCheckoutCompleted(session) {
 
   try {
     // 1. Provision Twilio phone number
-    console.log('📞 Provisioning Twilio number for:', business.name);
+    log.info('📞 Provisioning Twilio number for:', business.name);
     twilioPhone = await provisionPhoneNumber(business, business.city, business.province);
 
     // 2. Persist phone number before Vapi creation so the assistant config has it
@@ -58,12 +59,12 @@ async function handleCheckoutCompleted(session) {
     const businessWithPhone = { ...business, twilio_phone: twilioPhone };
 
     // 3. Create Vapi assistant
-    console.log('🤖 Creating Vapi assistant for:', business.name);
+    log.info('🤖 Creating Vapi assistant for:', business.name);
     vapiAssistantId = await createVapiAssistant(businessWithPhone);
 
     // 3b. Register the number in Vapi and link it to the assistant, so calls get answered.
     //     Without this the number rings into Vapi with no assistant and callers hear busy.
-    console.log('🔗 Linking phone number to assistant for:', business.name);
+    log.info('🔗 Linking phone number to assistant for:', business.name);
     await attachPhoneNumber(twilioPhone, vapiAssistantId, business.name);
 
     // 4. Fully activate the business
@@ -83,18 +84,18 @@ async function handleCheckoutCompleted(session) {
     await sendWelcomeEmail(fullyProvisioned);
     await sendInternalSignupNotification(fullyProvisioned);
 
-    console.log(`✅ Business fully provisioned: ${business.name} | Twilio: ${twilioPhone} | Vapi: ${vapiAssistantId}`);
+    log.info(`✅ Business fully provisioned: ${business.name} | Twilio: ${twilioPhone} | Vapi: ${vapiAssistantId}`);
 
   } catch (err) {
-    console.error('❌ Provisioning failed for', business.name, ':', err.message);
+    log.error('❌ Provisioning failed for', business.name, ':', err.message);
 
     // Rollback: release Twilio number if Vapi creation failed partway through
     if (twilioPhone && !vapiAssistantId) {
       try {
         await releasePhoneNumber(twilioPhone);
-        console.log('↩️  Rolled back Twilio number:', twilioPhone);
+        log.info('↩️  Rolled back Twilio number:', twilioPhone);
       } catch (rollbackErr) {
-        console.error('❌ Rollback failed:', rollbackErr.message);
+        log.error('❌ Rollback failed:', rollbackErr.message);
       }
     }
 
@@ -132,14 +133,14 @@ router.post('/billing/webhook', express.raw({ type: 'application/json' }), async
     } else {
       // No secret configured — parse the raw body directly (dev/test only)
       event = JSON.parse(req.body.toString());
-      console.warn('⚠️  STRIPE_WEBHOOK_SECRET not set — skipping signature verification');
+      log.warn('⚠️  STRIPE_WEBHOOK_SECRET not set — skipping signature verification');
     }
   } catch (err) {
-    console.error('❌ Stripe webhook signature error:', err.message);
+    log.error('❌ Stripe webhook signature error:', err.message);
     return res.status(400).send(`Webhook Error: ${err.message}`);
   }
 
-  console.log(`🔔 Stripe webhook: ${event.type}`);
+  log.info(`🔔 Stripe webhook: ${event.type}`);
 
   try {
     if (event.type === 'checkout.session.completed') {
@@ -154,7 +155,7 @@ router.post('/billing/webhook', express.raw({ type: 'application/json' }), async
       await supabase.from('businesses')
         .update({ subscription_status: 'cancelled' })
         .eq('stripe_customer_id', sub.customer);
-      console.log(`🚫 Subscription cancelled for customer: ${sub.customer}`);
+      log.info(`🚫 Subscription cancelled for customer: ${sub.customer}`);
     }
 
     else if (event.type === 'customer.subscription.updated') {
@@ -176,7 +177,7 @@ router.post('/billing/webhook', express.raw({ type: 'application/json' }), async
       await supabase.from('businesses')
         .update(updates)
         .eq('stripe_customer_id', sub.customer);
-      console.log(`🔄 Subscription updated to "${newStatus}" for customer: ${sub.customer}`);
+      log.info(`🔄 Subscription updated to "${newStatus}" for customer: ${sub.customer}`);
     }
 
     else if (event.type === 'invoice.payment_failed') {
@@ -193,10 +194,10 @@ router.post('/billing/webhook', express.raw({ type: 'application/json' }), async
       if (business) {
         await sendPaymentFailedEmail(business);
       }
-      console.log(`⚠️  Payment failed for customer: ${invoice.customer}`);
+      log.info(`⚠️  Payment failed for customer: ${invoice.customer}`);
     }
   } catch (err) {
-    console.error('❌ Stripe webhook handler error:', err);
+    log.error('❌ Stripe webhook handler error:', err);
     return res.status(500).json({ error: err.message });
   }
 
@@ -210,7 +211,7 @@ router.post('/billing/connect-webhook', express.raw({ type: 'application/json' }
   try {
     event = payments.constructConnectEvent(req.body, req.headers['stripe-signature']);
   } catch (err) {
-    console.error('❌ Stripe Connect webhook signature error:', err.message);
+    log.error('❌ Stripe Connect webhook signature error:', err.message);
     return res.status(400).send(`Webhook Error: ${err.message}`);
   }
   try {
@@ -219,9 +220,9 @@ router.post('/billing/connect-webhook', express.raw({ type: 'application/json' }
       onPayLater: (business, booking) => require('./bookingPageRoutes').notifyBooking(business, booking,
         { depositLink: payments.depositsActive(business) }),
     });
-    console.log(`🔔 Stripe Connect ${event.type} (${event.account}): ${result}`);
+    log.info(`🔔 Stripe Connect ${event.type} (${event.account}): ${result}`);
   } catch (err) {
-    console.error('❌ Stripe Connect webhook handler error:', err.message);
+    log.error('❌ Stripe Connect webhook handler error:', err.message);
     return res.status(500).json({ error: err.message });
   }
   res.json({ received: true });
@@ -260,7 +261,7 @@ router.get('/billing/checkout', async (req, res) => {
     );
     res.redirect(303, session.url);
   } catch (err) {
-    console.error('❌ Checkout error:', err);
+    log.error('❌ Checkout error:', err);
     res.status(500).send('Failed to create checkout session');
   }
 });

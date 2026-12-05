@@ -1,3 +1,4 @@
+const log = require('./log');
 /**
  * Twilio Phone Number Provisioning Service
  * Purchases and configures Canadian phone numbers for new businesses.
@@ -85,7 +86,7 @@ async function provisionPhoneNumber(business, city, province) {
   });
 
   if (areaCodesToTry.length === 0) {
-    console.warn(`No area codes found for city="${cityKey}" province="${prov}" — falling back to any CA number`);
+    log.warn(`No area codes found for city="${cityKey}" province="${prov}" — falling back to any CA number`);
   }
 
   // Try each area code in order
@@ -102,16 +103,16 @@ async function provisionPhoneNumber(business, city, province) {
           voiceMethod: 'POST',
           friendlyName: `${business.name} — bimblyai`,
         });
-        console.log(`Provisioned ${purchased.phoneNumber} for ${cityKey || prov || 'CA'} using area code ${areaCode}`);
+        log.info(`Provisioned ${purchased.phoneNumber} for ${cityKey || prov || 'CA'} using area code ${areaCode}`);
         return purchased.phoneNumber;
       }
     } catch (err) {
-      console.warn(`Area code ${areaCode} search failed: ${err.message}`);
+      log.warn(`Area code ${areaCode} search failed: ${err.message}`);
     }
   }
 
   // Fallback: any Canadian local number
-  console.warn(`No numbers found in area codes [${areaCodesToTry.join(', ')}] — trying any CA number`);
+  log.warn(`No numbers found in area codes [${areaCodesToTry.join(', ')}] — trying any CA number`);
   const available = await client.availablePhoneNumbers('CA')
     .local
     .list({ limit: 1 });
@@ -127,7 +128,7 @@ async function provisionPhoneNumber(business, city, province) {
     friendlyName: `${business.name} — bimblyai`,
   });
 
-  console.log(`Provisioned ${purchased.phoneNumber} for ${business.name} (CA fallback)`);
+  log.info(`Provisioned ${purchased.phoneNumber} for ${business.name} (CA fallback)`);
   return purchased.phoneNumber;
 }
 
@@ -141,12 +142,12 @@ async function releasePhoneNumber(phoneNumber) {
     .list({ phoneNumber, limit: 1 });
 
   if (!records.length) {
-    console.warn(`releasePhoneNumber: number not found in account: ${phoneNumber}`);
+    log.warn(`releasePhoneNumber: number not found in account: ${phoneNumber}`);
     return;
   }
 
   await client.incomingPhoneNumbers(records[0].sid).remove();
-  console.log(`Twilio number released: ${phoneNumber}`);
+  log.info(`Twilio number released: ${phoneNumber}`);
 }
 
 module.exports = { provisionPhoneNumber, releasePhoneNumber };

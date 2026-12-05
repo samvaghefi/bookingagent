@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 /**
  * Fixed monthly costs in the admin console (Fixed costs tab): what running Bimbly
@@ -53,7 +54,7 @@ const toJson = r => ({
 
 function mountFixedCostRoutes(router, requireAdmin) {
   const fail = (res, where) => err => {
-    console.error(`${where} error:`, err.message);
+    log.error(`${where} error:`, err.message);
     res.status(500).json({ error: 'Couldn’t save that just now. Try again in a minute.' });
   };
   const needsJson = (req, res) => {
@@ -69,7 +70,7 @@ function mountFixedCostRoutes(router, requireAdmin) {
       if (error) throw error;
       res.json({ costs: (data || []).map(toJson) });
     } catch (err) {
-      console.error('GET /admin/api/fixed-costs error:', err.message);
+      log.error('GET /admin/api/fixed-costs error:', err.message);
       res.status(500).json({ error: 'Couldn’t load your fixed costs. Try again in a minute.' });
     }
   });
@@ -81,7 +82,7 @@ function mountFixedCostRoutes(router, requireAdmin) {
     try {
       const { data, error } = await supabase.from('admin_fixed_costs').insert(v.value).select(COLUMNS).single();
       if (error) throw error;
-      console.log(`Admin ${req.admin.email}: added fixed cost ${data.name}`);
+      log.info(`Admin ${req.admin.email}: added fixed cost ${data.name}`);
       res.status(201).json({ cost: toJson(data) });
     } catch (err) { fail(res, 'POST /admin/api/fixed-costs')(err); }
   });
@@ -106,7 +107,7 @@ function mountFixedCostRoutes(router, requireAdmin) {
       const { data, error } = await supabase.from('admin_fixed_costs').delete().eq('id', req.params.id).select('id, name').maybeSingle();
       if (error) throw error;
       if (!data) return res.status(404).json({ error: 'Cost not found.' });
-      console.log(`Admin ${req.admin.email}: removed fixed cost ${data.name}`);
+      log.info(`Admin ${req.admin.email}: removed fixed cost ${data.name}`);
       res.json({ success: true });
     } catch (err) { fail(res, 'DELETE /admin/api/fixed-costs/:id')(err); }
   });

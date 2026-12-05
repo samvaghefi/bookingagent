@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 /**
  * Background jobs, run inside the web server on timers.
@@ -21,7 +22,7 @@ const JOBS = [
 function runSafely(job) {
   return Promise.resolve()
     .then(job.run)
-    .catch(err => console.error(`job "${job.name}" failed:`, err.message));
+    .catch(err => log.error(`job "${job.name}" failed:`, err.message));
 }
 
 let timers = [];

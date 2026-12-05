@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 // Self-serve signup: GET /signup forwards to the website form; POST /signup
 // creates the business and returns a Stripe Checkout URL.
@@ -26,11 +27,11 @@ router.post('/signup', async (req, res) => {
   const { businessName, ownerName, email, password, phone, businessType, city, province, plan } = values;
 
   // Never log the password
-  console.log('📝 Signup attempt:', { businessName, ownerName, email, phone, businessType, city, province, plan });
+  log.info('📝 Signup attempt:', { businessName, ownerName, email, phone, businessType, city, province, plan });
 
   const failed = Object.keys(errors);
   if (failed.length) {
-    console.log('  ↳ rejected, invalid fields:', failed.join(', '));
+    log.info('  ↳ rejected, invalid fields:', failed.join(', '));
     return res.status(400).json({ error: errors[failed[0]], fields: errors });
   }
 
@@ -42,12 +43,12 @@ router.post('/signup', async (req, res) => {
     if (err.isUserFacing) {
       return res.status(409).json({ error: err.message });
     }
-    console.error('❌ createBusiness failed');
-    console.error('  message:', err.message);
-    console.error('  code:', err.code);
-    console.error('  details:', err.details);
-    console.error('  hint:', err.hint);
-    console.error('  stack:', err.stack);
+    log.error('❌ createBusiness failed');
+    log.error('  message:', err.message);
+    log.error('  code:', err.code);
+    log.error('  details:', err.details);
+    log.error('  hint:', err.hint);
+    log.error('  stack:', err.stack);
     return res.status(500).json({ error: 'Failed to create account. Please try again.' });
   }
 
@@ -55,10 +56,10 @@ router.post('/signup', async (req, res) => {
     const session = await createCheckoutSession(business.id, email, business.plan);
     res.json({ checkoutUrl: session.url });
   } catch (err) {
-    console.error('❌ createCheckoutSession failed for business:', business.id);
-    console.error('  message:', err.message);
-    console.error('  type:', err.type);
-    console.error('  stack:', err.stack);
+    log.error('❌ createCheckoutSession failed for business:', business.id);
+    log.error('  message:', err.message);
+    log.error('  type:', err.type);
+    log.error('  stack:', err.stack);
     return res.status(500).json({ error: err.message || 'Failed to create checkout session. Please try again.' });
   }
 });

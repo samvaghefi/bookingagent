@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 /**
  * Bimbly admin console — /admin (sign in at /admin/login).
@@ -88,16 +89,16 @@ router.post('/admin/login', async (req, res) => {
     const account = await findAccount(email);
     const ok = await bcrypt.compare(password, account ? account.password_hash : DUMMY_HASH);
     if (!account || !ok) {
-      console.warn(`⚠️  Admin sign-in failed for ${String(email).slice(0, 80)}`);
+      log.warn(`⚠️  Admin sign-in failed for ${String(email).slice(0, 80)}`);
       return fail();
     }
     const token = jwt.sign({ purpose: 'admin', adminId: account.id, pwv: pwv(account) }, process.env.JWT_SECRET, { expiresIn: `${SESSION_HOURS}h` });
     await supabase.from('admin_accounts').update({ last_login_at: new Date().toISOString() }).eq('id', account.id);
-    console.log(`🔐 Admin signed in: ${account.email}`);
+    log.info(`🔐 Admin signed in: ${account.email}`);
     res.cookie(COOKIE, token, cookieOpts());
     return res.redirect(303, '/admin');
   } catch (err) {
-    console.error('POST /admin/login error:', err.message);
+    log.error('POST /admin/login error:', err.message);
     return res.status(500).send(loginPage('Something went wrong. Please try again.'));
   }
 });
@@ -116,7 +117,7 @@ router.get('/admin/api/report', requireAdmin, async (req, res) => {
   try {
     res.json(await loadReport(String(req.query.period || 'this_month')));
   } catch (err) {
-    console.error('GET /admin/api/report error:', err.message);
+    log.error('GET /admin/api/report error:', err.message);
     res.status(500).json({ error: 'Couldn’t load the numbers just now. Try again in a minute.' });
   }
 });
@@ -127,7 +128,7 @@ router.post('/admin/api/shops/:id/exclude', requireAdmin, async (req, res) => {
   const { data, error } = await supabase.from('businesses').update({ admin_exclude: exclude }).eq('id', req.params.id).select('id').maybeSingle();
   if (error) return res.status(500).json({ error: error.message });
   if (!data) return res.status(404).json({ error: 'Shop not found.' });
-  console.log(`Admin ${req.admin.email}: shop ${req.params.id} ${exclude ? 'left out of' : 'counted in'} totals`);
+  log.info(`Admin ${req.admin.email}: shop ${req.params.id} ${exclude ? 'left out of' : 'counted in'} totals`);
   res.json({ success: true, exclude });
 });
 

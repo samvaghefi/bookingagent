@@ -1,3 +1,4 @@
+const log = require('./log');
 const { createClient } = require('@supabase/supabase-js');
 
 const supabase = createClient(
@@ -52,7 +53,7 @@ async function createBusiness(data) {
     if (!existing.is_active && existing.subscription_status === 'pending') {
       // Abandoned checkout — delete the stale pending record and let them retry
       await supabase.from('businesses').delete().eq('id', existing.id);
-      console.log(`🗑️ Deleted abandoned pending business ${existing.id} for ${email}`);
+      log.info(`🗑️ Deleted abandoned pending business ${existing.id} for ${email}`);
     } else {
       // Active or non-pending account — don't overwrite it
       const friendly = new Error('An account with this email already exists. Please sign in instead.');
@@ -87,7 +88,7 @@ async function createBusiness(data) {
   const slug = await findUniqueSlug(businessName);
   await supabase.from('businesses').update({ booking_slug: slug }).eq('id', business.id);
 
-  console.log(`🏪 New business created: ${business.name} | slug: ${slug} | ${business.city || 'no city'}, ${business.province || 'no province'} | ${business.id}`);
+  log.info(`🏪 New business created: ${business.name} | slug: ${slug} | ${business.city || 'no city'}, ${business.province || 'no province'} | ${business.id}`);
   return business;
 }
 

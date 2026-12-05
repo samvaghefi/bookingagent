@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 /**
  * callTools — what the AI receptionist hears back when it uses its tools.
@@ -164,7 +165,7 @@ async function checkBeforeBooking(business, { date, time, service, preferredBarb
       message: `NOT BOOKED. ${spokenTime(at)} on ${spokenDate(isoDate, tz)} is not available: ${why}. ${altText(r.alternatives, tz, isoDate)} Tell the caller, ask which of these times works, then call bookAppointment again with the new time.`,
     };
   } catch (err) {
-    console.error('⚠️  Availability re-check failed, booking anyway:', err.message);
+    log.error('⚠️  Availability re-check failed, booking anyway:', err.message);
     return { ok: true };
   }
 }

@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 /**
  * availabilityService — one source of truth for "is this time free?"
@@ -309,7 +310,7 @@ async function loadGoogleBusy(business, members, fromDate, toDate, tz) {
       }
     }
   } catch (err) {
-    console.warn(`⚠️  Google Calendar check failed for ${business.id} (continuing without it):`, err.message);
+    log.warn(`⚠️  Google Calendar check failed for ${business.id} (continuing without it):`, err.message);
   }
   return out;
 }
@@ -346,7 +347,7 @@ async function loadServiceNames(businessId) {
     if (error) throw error;
     return (data || []).map(s => s && s.name).filter(Boolean);
   } catch (err) {
-    console.error('loadServiceNames failed, splitting on every " + ":', err.message);
+    log.error('loadServiceNames failed, splitting on every " + ":', err.message);
     return [];
   }
 }

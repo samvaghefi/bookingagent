@@ -1,3 +1,4 @@
+const log = require('./log');
 // Clients (the shop's CRM): one row per customer per shop, matched by phone and name
 // (several people can share a phone).
 //
@@ -123,7 +124,7 @@ async function ensureClient(businessId, { name, phone }) {
     if (error && error.code !== '23505') throw error; // 23505 = added at the same moment
     return created || null;
   } catch (err) {
-    console.warn('⚠️  Could not add client (non-blocking):', err.message);
+    log.warn('⚠️  Could not add client (non-blocking):', err.message);
     return null;
   }
 }
@@ -176,7 +177,7 @@ async function isReturningCustomer(business, { name, phone }) {
     if (bk.error) throw bk.error;
     return hasPastVisit({ name, clients: cl.data || [], bookings: bk.data || [], today });
   } catch (err) {
-    console.warn('⚠️  Could not check new/returning customer (non-blocking):', err.message);
+    log.warn('⚠️  Could not check new/returning customer (non-blocking):', err.message);
     return null;
   }
 }
@@ -263,7 +264,7 @@ async function callerOnFile(business, phone, { withLastVisit = false } = {}) {
     }
     return callerOnFileFrom({ clients: cl.data || [], bookings: bk.data || [], today: shopToday(business), lastVisit });
   } catch (err) {
-    console.warn('⚠️  Caller lookup failed (non-blocking):', err.message);
+    log.warn('⚠️  Caller lookup failed (non-blocking):', err.message);
     return { kind: 'unknown' };
   }
 }

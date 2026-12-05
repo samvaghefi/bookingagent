@@ -1,3 +1,4 @@
+const log = require('./log');
 const express  = require('express');
 const { buildMenu, sortServices, splitServiceNames } = require('./serviceMenu');
 const path     = require('path');
@@ -35,7 +36,7 @@ router.get('/book/:slug', async (req, res) => {
     html = html.replace('</head>', `<script>window.__BOOKING_CONFIG__ = ${config};</script>\n</head>`);
     res.send(html);
   } catch (err) {
-    console.error('GET /book/:slug error:', err.message);
+    log.error('GET /book/:slug error:', err.message);
     res.status(500).send('Server error.');
   }
 });
@@ -103,7 +104,7 @@ router.get('/api/book/:businessId/info', async (req, res) => {
       })),
     });
   } catch (err) {
-    console.error('GET /api/book/:businessId/info error:', err.message);
+    log.error('GET /api/book/:businessId/info error:', err.message);
     res.status(500).json({ error: 'Server error.' });
   }
 });
@@ -142,7 +143,7 @@ router.get('/api/book/:businessId/availability', async (req, res) => {
       .map(s => ({ time: s.time, available: s.available, freeMembers: s.available ? (s.freeMembers || []) : [] }));
     res.json({ slots, closed: false });
   } catch (err) {
-    console.error('GET /api/book/:businessId/availability error:', err.message);
+    log.error('GET /api/book/:businessId/availability error:', err.message);
     res.status(500).json({ error: 'Server error.' });
   }
 });
@@ -201,7 +202,7 @@ router.post('/api/book/:businessId', async (req, res) => {
         return res.status(409).json({ error: 'Sorry, that time was just taken. Please pick another time.', reason: slot.reason });
       }
     } catch (checkErr) {
-      console.error('Availability re-check failed, booking anyway:', checkErr.message);
+      log.error('Availability re-check failed, booking anyway:', checkErr.message);
     }
 
     const record = {
@@ -257,7 +258,7 @@ router.post('/api/book/:businessId', async (req, res) => {
         const paymentUrl = await payments.createBookingCheckout(business, booking, priced);
         return res.json({ success: true, bookingId: booking.id, payment_required: true, payment_url: paymentUrl });
       } catch (payErr) {
-        console.error('⚠️  Could not start online payment:', payErr.message);
+        log.error('⚠️  Could not start online payment:', payErr.message);
         if (record.payment_required) {
           await supabase.from('bookings').update({ status: 'cancelled', cancelled_at: new Date().toISOString(), payment_status: 'none' }).eq('id', booking.id);
           return res.status(502).json({ error: 'Online payment is not working right now, so the booking was not made. Please try again or call the shop.' });
@@ -275,7 +276,7 @@ router.post('/api/book/:businessId', async (req, res) => {
         const depositUrl = await payments.createDepositCheckout(business, booking, { hold: true });
         return res.json({ success: true, bookingId: booking.id, deposit_required: true, deposit_url: depositUrl });
       } catch (depErr) {
-        console.error('⚠️  Could not start the deposit page:', depErr.message);
+        log.error('⚠️  Could not start the deposit page:', depErr.message);
         // Keep the booking and text the deposit link instead
         notifyBooking(business, booking, { depositLink: true });
         return res.json({ success: true, bookingId: booking.id, deposit_required: false });
@@ -284,7 +285,7 @@ router.post('/api/book/:businessId', async (req, res) => {
 
     res.json({ success: true, bookingId: booking.id, deposit_required: false });
   } catch (err) {
-    console.error('POST /api/book/:businessId error:', err.message);
+    log.error('POST /api/book/:businessId error:', err.message);
     res.status(500).json({ error: 'Failed to create booking. Please try again.' });
   }
 });
@@ -308,7 +309,7 @@ function notifyBooking(business, booking, { depositLink = false } = {}) {
         .update({ sms_sent: true, email_sent: true })
         .eq('id', booking.id);
     } catch (e) {
-      console.error('⚠️  Online booking notification error:', e.message);
+      log.error('⚠️  Online booking notification error:', e.message);
     }
   })();
 }
@@ -337,7 +338,7 @@ router.get('/pay/done', async (req, res) => {
     const r = await payments.syncBookingPayment(business, booking, { onPaid: notifyBooking });
     if (r === 'booking paid') ({ booking } = await bookingAndShop(bookingId));
   } catch (e) {
-    console.error('⚠️  Could not check the payment with Stripe:', e.message);
+    log.error('⚠️  Could not check the payment with Stripe:', e.message);
   }
   if (booking.status === 'cancelled') {
     return res.send(payPages.messagePage(business, 'Booking not held', 'The time was released because payment wasn\'t completed in time. Please book again.', payPages.bookAgainLink(business)));
@@ -357,7 +358,7 @@ router.get('/deposit/done', async (req, res) => {
     const r = await payments.syncDeposit(business, booking, { onPaid: notifyBooking });
     if (r === 'deposit secured') ({ booking } = await bookingAndShop(bookingId));
   } catch (e) {
-    console.error('⚠️  Could not check the deposit with Stripe:', e.message);
+    log.error('⚠️  Could not check the deposit with Stripe:', e.message);
   }
   if (booking.status === 'cancelled') {
     return res.send(payPages.messagePage(business, 'Booking not held', "The time was released because the card wasn't added in time. Please book again.", payPages.bookAgainLink(business)));
@@ -385,7 +386,7 @@ router.get('/deposit/back', async (req, res) => {
       `Your time is held for ${payments.PAY_WINDOW_MIN} minutes. Add a card to confirm your appointment. It's only charged ${amt} if you miss your appointment.`,
       { href: url, label: 'Add card' }, 'wait'));
   } catch (err) {
-    console.error('GET /deposit/back error:', err.message);
+    log.error('GET /deposit/back error:', err.message);
     res.status(500).send(payPages.messagePage(null, 'Something went wrong', 'Please try again in a moment or contact the shop.'));
   }
 });
@@ -427,7 +428,7 @@ router.get('/pay/:token', async (req, res) => {
     }
     res.redirect(303, url);
   } catch (err) {
-    console.error('GET /pay/:token error:', err.message);
+    log.error('GET /pay/:token error:', err.message);
     res.status(500).send(payPages.messagePage(null, 'Something went wrong', 'Please try again in a moment or contact the shop.'));
   }
 });

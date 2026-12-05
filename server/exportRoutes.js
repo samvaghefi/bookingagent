@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 const { phoneKey, statsByClient } = require('./clientService');
 const { DateTime } = require('luxon');
@@ -82,7 +83,7 @@ router.get('/api/export/bookings', authMiddleware, requireExportPlan, async (req
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(toCSV(headers, rows));
   } catch (err) {
-    console.error('GET /api/export/bookings error:', err.message);
+    log.error('GET /api/export/bookings error:', err.message);
     res.status(500).json({ error: 'Export failed.' });
   }
 });
@@ -126,7 +127,7 @@ router.get('/api/export/clients', authMiddleware, requireExportPlan, async (req,
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(toCSV(headers, rows));
   } catch (err) {
-    console.error('GET /api/export/clients error:', err.message);
+    log.error('GET /api/export/clients error:', err.message);
     res.status(500).json({ error: 'Export failed.' });
   }
 });

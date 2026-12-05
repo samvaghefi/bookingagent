@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 const express = require('express');
 const multer  = require('multer');
@@ -108,7 +109,7 @@ router.delete('/api/business/logo', authMiddleware, async (req, res) => {
       try {
         await supabase.storage.from(BUCKET).remove([storagePath]);
       } catch (e) {
-        console.error('Logo storage remove error (non-fatal):', e.message);
+        log.error('Logo storage remove error (non-fatal):', e.message);
       }
     }
   }

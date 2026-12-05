@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 /**
  * callMemory — what the server has already confirmed during one phone call.
@@ -70,7 +71,7 @@ async function load(callId) {
       calls.set(callId, e);
       return e;
     } catch (err) {
-      console.error('call_memory read failed, using in-process copy:', err.message);
+      log.error('call_memory read failed, using in-process copy:', err.message);
     }
   }
   return local(callId);
@@ -91,7 +92,7 @@ async function save(callId, e) {
     }));
     if (error) throw error;
   } catch (err) {
-    console.error('call_memory write failed, kept in-process only:', err.message);
+    log.error('call_memory write failed, kept in-process only:', err.message);
   }
   prune(c);
 }
@@ -103,7 +104,7 @@ function prune(c) {
   const cutoff = new Date(Date.now() - TTL_MS).toISOString();
   Promise.resolve(c.from('call_memory').delete().lt('updated_at', cutoff))
     .then(r => { if (r && r.error) throw r.error; })
-    .catch(err => console.error('call_memory prune failed:', err.message));
+    .catch(err => log.error('call_memory prune failed:', err.message));
 }
 
 // checkAvailability said this exact time is free
@@ -153,7 +154,7 @@ async function forget(callId) {
     const { error } = await withTimeout(c.from('call_memory').delete().eq('call_id', callId));
     if (error) throw error;
   } catch (err) {
-    console.error('call_memory delete failed:', err.message);
+    log.error('call_memory delete failed:', err.message);
   }
 }
 

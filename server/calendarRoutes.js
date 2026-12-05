@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 // Dashboard calendar: Google Calendar connection, blocked time, and the week view.
 // All routes require a signed-in shop (authMiddleware).
@@ -48,7 +49,7 @@ router.delete('/api/calendar/connection', authMiddleware, async (req, res) => {
     if (error) throw error;
     res.json({ success: true });
   } catch (err) {
-    console.error('DELETE /api/calendar/connection error:', err.message);
+    log.error('DELETE /api/calendar/connection error:', err.message);
     res.status(500).json({ error: 'Could not disconnect Google Calendar. Please try again.' });
   }
 });
@@ -108,7 +109,7 @@ router.get('/api/calendar/blocks', authMiddleware, async (req, res) => {
     .order('start_date', { ascending: true });
   if (error) {
     if (isMissingTable(error)) return res.json({ blocks: [], setupPending: true });
-    console.error('GET /api/calendar/blocks error:', error.message);
+    log.error('GET /api/calendar/blocks error:', error.message);
     return res.status(500).json({ error: 'Could not load blocked time.' });
   }
   res.json({ blocks: data || [] });
@@ -123,7 +124,7 @@ router.post('/api/calendar/blocks', authMiddleware, async (req, res) => {
     .select()
     .single();
   if (error) {
-    console.error('POST /api/calendar/blocks error:', error.message);
+    log.error('POST /api/calendar/blocks error:', error.message);
     return res.status(isMissingTable(error) ? 503 : 500).json({ error: isMissingTable(error) ? NOT_MIGRATED : 'Could not save blocked time.' });
   }
   res.status(201).json({ block: data });
@@ -140,7 +141,7 @@ router.put('/api/calendar/blocks/:id', authMiddleware, async (req, res) => {
     .select()
     .maybeSingle();
   if (error) {
-    console.error('PUT /api/calendar/blocks error:', error.message);
+    log.error('PUT /api/calendar/blocks error:', error.message);
     return res.status(500).json({ error: 'Could not save blocked time.' });
   }
   if (!data) return res.status(404).json({ error: 'Blocked time not found.' });
@@ -155,7 +156,7 @@ router.delete('/api/calendar/blocks/:id', authMiddleware, async (req, res) => {
     .eq('business_id', req.business.id)
     .select('id');
   if (error) {
-    console.error('DELETE /api/calendar/blocks error:', error.message);
+    log.error('DELETE /api/calendar/blocks error:', error.message);
     return res.status(500).json({ error: 'Could not remove blocked time.' });
   }
   if (!data || !data.length) return res.status(404).json({ error: 'Blocked time not found.' });
@@ -196,7 +197,7 @@ router.get('/api/calendar/week', authMiddleware, async (req, res) => {
       days,
     });
   } catch (err) {
-    console.error('GET /api/calendar/week error:', err.message);
+    log.error('GET /api/calendar/week error:', err.message);
     res.status(500).json({ error: 'Could not load your calendar.' });
   }
 });
@@ -218,14 +219,14 @@ router.get('/auth/google/callback', async (req, res) => {
       payload = jwt.verify(String(state).slice(4), process.env.JWT_SECRET);
       if (payload.purpose !== 'calendar-connect' || !payload.businessId) throw new Error('wrong purpose');
     } catch (err) {
-      console.warn('⚠️  Calendar connect: bad or expired state:', err.message);
+      log.warn('⚠️  Calendar connect: bad or expired state:', err.message);
       return back('expired');
     }
     if (oauthError || !code) return back('cancelled');
     try {
       const tokens = await getTokensFromCode(code);
       if (!tokens.refresh_token) {
-        console.warn('⚠️  Calendar connect: Google returned no refresh token for', payload.businessId);
+        log.warn('⚠️  Calendar connect: Google returned no refresh token for', payload.businessId);
         return back('failed');
       }
       const email = await getPrimaryCalendarEmail(tokens);
@@ -240,16 +241,16 @@ router.get('/auth/google/callback', async (req, res) => {
         ({ error } = await supabase.from('businesses').update(updates).eq('id', payload.businessId));
       }
       if (error) throw error;
-      console.log('✅ Google Calendar connected from dashboard for business:', payload.businessId);
+      log.info('✅ Google Calendar connected from dashboard for business:', payload.businessId);
       return back('connected');
     } catch (err) {
-      console.error('❌ Calendar connect failed:', err.message);
+      log.error('❌ Calendar connect failed:', err.message);
       return back('failed');
     }
   }
 
   // Anything else (e.g. the removed legacy link) is refused: the state must be signed
-  console.warn('⚠️  Google callback with an unsigned state refused');
+  log.warn('⚠️  Google callback with an unsigned state refused');
   res.status(400).send('This link is no longer valid. Connect Google Calendar from your dashboard: Settings → Calendar.');
 });
 

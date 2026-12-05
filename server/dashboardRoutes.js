@@ -1,3 +1,4 @@
+const log = require('./log');
 const express = require('express');
 const { createClient } = require('@supabase/supabase-js');
 const authMiddleware = require('./authMiddleware');
@@ -78,7 +79,7 @@ router.get('/api/business', async (req, res) => {
     }
     res.json({ business: out });
   } catch (err) {
-    console.error('GET /api/business error:', err.message);
+    log.error('GET /api/business error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -111,7 +112,7 @@ function syncAiPrompt(businessId) {
 
 // Fire-and-forget version for saves that shouldn't wait on Vapi
 function syncAiPromptLater(businessId, why) {
-  syncAiPrompt(businessId).catch(err => console.error(`Vapi prompt sync after ${why} failed (non-fatal):`, err.message));
+  syncAiPrompt(businessId).catch(err => log.error(`Vapi prompt sync after ${why} failed (non-fatal):`, err.message));
 }
 
 // Normalise a raw team_members/barbers value to [{name, role, calendarId}]
@@ -175,7 +176,7 @@ router.put('/api/business', async (req, res) => {
     const needsVapiSync = Object.keys(updates).some(f => VAPI_PROMPT_FIELDS.has(f));
     if (needsVapiSync) syncAiPromptLater(req.business.id, 'business update');
   } catch (err) {
-    console.error('PUT /api/business error:', err);
+    log.error('PUT /api/business error:', err);
     res.status(500).json({ error: err.message || JSON.stringify(err) });
   }
 });
@@ -192,10 +193,10 @@ async function removeStaleLogins(businessId, team) {
     const stale = (data || []).filter(a => !names.has(String(a.member_name).trim().toLowerCase())).map(a => a.id);
     if (stale.length) {
       await supabase.from('staff_accounts').delete().in('id', stale);
-      console.log(`🔒 Removed ${stale.length} team sign-in(s) for people no longer on the team (${businessId})`);
+      log.info(`🔒 Removed ${stale.length} team sign-in(s) for people no longer on the team (${businessId})`);
     }
   } catch (err) {
-    console.error('removeStaleLogins error:', err.message);
+    log.error('removeStaleLogins error:', err.message);
   }
 }
 
@@ -212,7 +213,7 @@ async function inviteAndRecord(business, account) {
     account.invite_sent_at = new Date().toISOString();
     return null;
   } catch (err) {
-    console.error('Team invite email error:', err.response?.body?.errors?.[0]?.message || err.message);
+    log.error('Team invite email error:', err.response?.body?.errors?.[0]?.message || err.message);
     return 'The sign-in is saved, but we could not send the invite email. Open their sign-in and send the invite again in a minute.';
   }
 }
@@ -225,7 +226,7 @@ router.get('/api/team/logins', async (req, res) => {
     if (error) throw error;
     res.json({ logins: (data || []).map(loginOut), allowed: planAllowsStaff(req.business.plan) });
   } catch (err) {
-    console.error('GET /api/team/logins error:', err.message);
+    log.error('GET /api/team/logins error:', err.message);
     res.status(500).json({ error: 'We could not load team sign-ins. Please try again.' });
   }
 });
@@ -281,11 +282,11 @@ router.put('/api/team/logins', async (req, res) => {
       if (error.code === '23505') return res.status(409).json({ error: 'That email already signs in to Bimbly. Use a different one.' });
       throw error;
     }
-    console.log(`🔑 Team sign-in ${existing ? 'updated' : 'created'} for ${saved.member_name} (${req.business.id})`);
+    log.info(`🔑 Team sign-in ${existing ? 'updated' : 'created'} for ${saved.member_name} (${req.business.id})`);
     const inviteError = invite ? await inviteAndRecord(req.business, saved) : null;
     res.json({ login: loginOut(saved), inviteSent: invite && !inviteError, inviteError });
   } catch (err) {
-    console.error('PUT /api/team/logins error:', err.message);
+    log.error('PUT /api/team/logins error:', err.message);
     res.status(500).json({ error: 'We could not save this sign-in. Please try again.' });
   }
 });
@@ -308,7 +309,7 @@ router.post('/api/team/logins/:id/invite', async (req, res) => {
     if (inviteError) return res.status(502).json({ error: 'We could not send the invite email. Please try again in a minute.' });
     res.json({ login: loginOut(account) });
   } catch (err) {
-    console.error('POST /api/team/logins/:id/invite error:', err.message);
+    log.error('POST /api/team/logins/:id/invite error:', err.message);
     res.status(500).json({ error: 'We could not send the invite. Please try again.' });
   }
 });
@@ -320,10 +321,10 @@ router.delete('/api/team/logins/:id', async (req, res) => {
       .eq('id', req.params.id).eq('business_id', req.business.id).select();
     if (error) throw error;
     if (!data || !data.length) return res.status(404).json({ error: 'Sign-in not found.' });
-    console.log(`🔒 Team sign-in removed for ${data[0].member_name} (${req.business.id})`);
+    log.info(`🔒 Team sign-in removed for ${data[0].member_name} (${req.business.id})`);
     res.json({ ok: true });
   } catch (err) {
-    console.error('DELETE /api/team/logins/:id error:', err.message);
+    log.error('DELETE /api/team/logins/:id error:', err.message);
     res.status(500).json({ error: 'We could not remove this sign-in. Please try again.' });
   }
 });
@@ -360,7 +361,7 @@ router.get('/api/bookings', async (req, res) => {
     if (error) throw error;
     res.json({ bookings });
   } catch (err) {
-    console.error('GET /api/bookings error:', err.message);
+    log.error('GET /api/bookings error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -415,7 +416,7 @@ router.get('/api/bookings/check', async (req, res) => {
       members: (slot.members || []).map(m => ({ ...m, conflictShort: conflictShort(m.conflict) })),
     });
   } catch (err) {
-    console.error('GET /api/bookings/check error:', err.message);
+    log.error('GET /api/bookings/check error:', err.message);
     res.status(500).json({ error: 'Couldn’t check the time.' });
   }
 });
@@ -467,7 +468,7 @@ router.post('/api/bookings', async (req, res) => {
           });
         }
       } catch (checkErr) {
-        console.error('POST /api/bookings availability check failed, saving anyway:', checkErr.message);
+        log.error('POST /api/bookings availability check failed, saving anyway:', checkErr.message);
       }
     }
 
@@ -495,7 +496,7 @@ router.post('/api/bookings', async (req, res) => {
     let { data: booking, error } = await supabase.from('bookings').insert(record).select().single();
     if (error && /booked_by/.test(error.message || '')) {
       // Column not added yet (scripts/migrations/add-booked-by.sql): save without the name
-      console.warn('bookings.booked_by missing — run scripts/migrations/add-booked-by.sql');
+      log.warn('bookings.booked_by missing — run scripts/migrations/add-booked-by.sql');
       const { booked_by, ...withoutName } = record;
       ({ data: booking, error } = await supabase.from('bookings').insert(withoutName).select().single());
     }
@@ -514,13 +515,13 @@ router.post('/api/bookings', async (req, res) => {
           await maybeScheduleReminder(req.business, booking);
         }
       } catch (e) {
-        console.error('Manual booking follow-up error:', e.message);
+        log.error('Manual booking follow-up error:', e.message);
       }
     })();
 
     res.status(201).json({ booking });
   } catch (err) {
-    console.error('POST /api/bookings error:', err.message);
+    log.error('POST /api/bookings error:', err.message);
     res.status(500).json({ error: 'Couldn’t save the booking. Please try again.' });
   }
 });
@@ -587,7 +588,7 @@ router.get('/api/analytics', async (req, res) => {
       .eq('business_id', req.business.id)
       .gte('created_at', DateTime.fromISO(fetchFrom, { zone: tz }).startOf('day').toUTC().toISO())
       .lte('created_at', DateTime.fromISO(fetchTo, { zone: tz }).endOf('day').toUTC().toISO());
-    if (walkInError) console.error('GET /api/analytics walk-ins error:', walkInError.message);
+    if (walkInError) log.error('GET /api/analytics walk-ins error:', walkInError.message);
     (walkIns || [])
       .filter(w => w.created_at && !['no_show', 'removed'].includes(String(w.status || '').toLowerCase()))
       .forEach(w => {
@@ -684,7 +685,7 @@ router.get('/api/analytics', async (req, res) => {
       bookingsByWeek
     });
   } catch (err) {
-    console.error('GET /api/analytics error:', err.message);
+    log.error('GET /api/analytics error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -703,7 +704,7 @@ router.get('/api/services', async (req, res) => {
     if (error) throw error;
     res.json({ services: sortServices(services || []) });
   } catch (err) {
-    console.error('GET /api/services error:', err.message);
+    log.error('GET /api/services error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -738,7 +739,7 @@ router.post('/api/services', async (req, res) => {
     res.status(201).json({ service });
     syncAiPromptLater(req.business.id, 'service added');
   } catch (err) {
-    console.error('POST /api/services error:', err.message);
+    log.error('POST /api/services error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -789,7 +790,7 @@ router.put('/api/services/replace', async (req, res) => {
     res.json({ success: true, count: inserted.length, services: inserted });
     syncAiPromptLater(req.business.id, 'menu replaced');
   } catch (err) {
-    console.error('PUT /api/services/replace error:', err.message);
+    log.error('PUT /api/services/replace error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -829,7 +830,7 @@ router.put('/api/services/:id', async (req, res) => {
     res.json({ service });
     syncAiPromptLater(req.business.id, 'service edited');
   } catch (err) {
-    console.error('PUT /api/services/:id error:', err.message);
+    log.error('PUT /api/services/:id error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -852,7 +853,7 @@ router.delete('/api/services/:id', async (req, res) => {
     res.json({ success: true });
     syncAiPromptLater(req.business.id, 'service deleted');
   } catch (err) {
-    console.error('DELETE /api/services/:id error:', err.message);
+    log.error('DELETE /api/services/:id error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -865,10 +866,10 @@ router.delete('/api/services/:id', async (req, res) => {
 router.post('/api/onboarding/complete', async (req, res) => {
   try {
     const updated = await syncAiPrompt(req.business.id);
-    console.log(`✅ Onboarding complete for ${req.business.name || req.business.id}: receptionist ${updated ? 'updated' : 'not updated (no assistant)'}`);
+    log.info(`✅ Onboarding complete for ${req.business.name || req.business.id}: receptionist ${updated ? 'updated' : 'not updated (no assistant)'}`);
     res.json({ success: true, receptionistUpdated: updated });
   } catch (err) {
-    console.error('POST /api/onboarding/complete error:', err.message);
+    log.error('POST /api/onboarding/complete error:', err.message);
     res.status(502).json({ error: 'Your details are saved, but the AI receptionist could not be updated just now.' });
   }
 });
@@ -898,7 +899,7 @@ router.get('/api/clients', async (req, res) => {
 
     res.json({ clients: enriched });
   } catch (err) {
-    console.error('GET /api/clients error:', err.message);
+    log.error('GET /api/clients error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -940,7 +941,7 @@ router.post('/api/clients', async (req, res) => {
 
     res.status(201).json({ client });
   } catch (err) {
-    console.error('POST /api/clients error:', err.message);
+    log.error('POST /api/clients error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -978,7 +979,7 @@ router.get('/api/clients/:id', async (req, res) => {
 
     res.json({ client: enriched, bookings });
   } catch (err) {
-    console.error('GET /api/clients/:id error:', err.message);
+    log.error('GET /api/clients/:id error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1015,7 +1016,7 @@ router.put('/api/clients/:id', async (req, res) => {
     if (!client) return res.status(404).json({ error: 'Client not found.' });
     res.json({ client });
   } catch (err) {
-    console.error('PUT /api/clients/:id error:', err.message);
+    log.error('PUT /api/clients/:id error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1040,7 +1041,7 @@ router.delete('/api/clients/:id', async (req, res) => {
     if (!data) return res.status(404).json({ error: 'Client not found.' });
     res.json({ success: true });
   } catch (err) {
-    console.error('DELETE /api/clients/:id error:', err.message);
+    log.error('DELETE /api/clients/:id error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1079,7 +1080,7 @@ router.get('/api/billing', async (req, res) => {
       cancel_at_period_end: sub.cancel_at_period_end
     });
   } catch (err) {
-    console.error('GET /api/billing error:', err.message);
+    log.error('GET /api/billing error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1116,7 +1117,7 @@ router.post('/api/billing/change-plan', async (req, res) => {
       cancel_at_period_end: !!sub.cancel_at_period_end,
     });
   } catch (err) {
-    console.error('POST /api/billing/change-plan error:', err.message);
+    log.error('POST /api/billing/change-plan error:', err.message);
     res.status(500).json({ error: 'We could not change your plan. Please try again or email hello@bimblyai.com.' });
   }
 });
@@ -1139,7 +1140,7 @@ router.post('/api/billing/cancel', async (req, res) => {
 
     res.json({ success: true, message: 'Subscription will cancel at the end of the current billing period.' });
   } catch (err) {
-    console.error('POST /api/billing/cancel error:', err.message);
+    log.error('POST /api/billing/cancel error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1174,7 +1175,7 @@ router.put('/api/business/slug', async (req, res) => {
     if (error) throw error;
     res.json({ business });
   } catch (err) {
-    console.error('PUT /api/business/slug error:', err.message);
+    log.error('PUT /api/business/slug error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1225,14 +1226,14 @@ router.put('/api/business/recording', async (req, res) => {
 
       if (!vapiRes.ok) {
         const vapiErr = await vapiRes.text();
-        console.error('Vapi update error:', vapiErr);
+        log.error('Vapi update error:', vapiErr);
         return res.status(500).json({ error: 'Vapi update failed: ' + vapiErr });
       }
     }
 
     res.json({ success: true, call_recording_enabled: enabled });
   } catch (err) {
-    console.error('PUT /api/business/recording error:', err.message);
+    log.error('PUT /api/business/recording error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1270,10 +1271,10 @@ router.post('/api/bookings/:id/cancel', async (req, res) => {
       ? await deleteCalendarEvent(business, booking.google_calendar_event_id) : false;
     const texted = req.body && req.body.textCustomer && business ? await sendCancellationSMS(business, booking) : false;
 
-    console.log(`🚫 Booking ${booking.id} cancelled from the dashboard${texted ? ' (customer texted)' : ''}`);
+    log.info(`🚫 Booking ${booking.id} cancelled from the dashboard${texted ? ' (customer texted)' : ''}`);
     res.json({ booking: updated, texted, calendarRemoved });
   } catch (err) {
-    console.error('POST /api/bookings/:id/cancel error:', err.message);
+    log.error('POST /api/bookings/:id/cancel error:', err.message);
     res.status(500).json({ error: 'We could not cancel this booking. Please try again.' });
   }
 });
@@ -1317,7 +1318,7 @@ router.post('/api/bookings/:id/status', async (req, res) => {
             return res.status(409).json({ error: `That time has been booked since${booking.preferred_barber ? ` with ${booking.preferred_barber}` : ''}, so this booking can't be restored. Add a new booking instead.` });
           }
         } catch (checkErr) {
-          console.warn('⚠️  Restore availability check failed, restoring anyway:', checkErr.message);
+          log.warn('⚠️  Restore availability check failed, restoring anyway:', checkErr.message);
         }
       }
     }
@@ -1330,11 +1331,11 @@ router.post('/api/bookings/:id/status', async (req, res) => {
       // Put it back on the shop's Google Calendar (its event was removed on cancel)
       const { data: business } = await supabase.from('businesses').select('*').eq('id', req.business.id).single();
       if (business && business.google_access_token) Promise.resolve().then(() => createCalendarEvent(business, updated)).catch(() => {});
-      console.log(`↩️  Booking ${booking.id} restored from cancelled`);
+      log.info(`↩️  Booking ${booking.id} restored from cancelled`);
     }
     res.json({ booking: updated });
   } catch (err) {
-    console.error('POST /api/bookings/:id/status error:', err.message);
+    log.error('POST /api/bookings/:id/status error:', err.message);
     res.status(500).json({ error: 'We could not update this booking. Please try again.' });
   }
 });
@@ -1369,7 +1370,7 @@ router.get('/api/bookings/:id/assign-options', async (req, res) => {
     const { members } = await availability.assignOptions(req.business, booking);
     res.json({ members: members.map(m => ({ ...m, conflictText: conflictText(m.name, m.conflict), conflictShort: conflictShort(m.conflict) })) });
   } catch (err) {
-    console.error('GET /api/bookings/:id/assign-options error:', err.message);
+    log.error('GET /api/bookings/:id/assign-options error:', err.message);
     res.status(500).json({ error: 'We could not load the team. Please try again.' });
   }
 });
@@ -1404,10 +1405,10 @@ router.post('/api/bookings/:id/assign', async (req, res) => {
       if (business && business.google_access_token) await updateCalendarEvent(business, updated);
     }).catch(() => {});
 
-    console.log(`👤 Booking ${booking.id}: ${booking.preferred_barber || 'no preference'} → ${member.name}${req.body.force ? ' (forced)' : ''}`);
+    log.info(`👤 Booking ${booking.id}: ${booking.preferred_barber || 'no preference'} → ${member.name}${req.body.force ? ' (forced)' : ''}`);
     res.json({ booking: updated, from: booking.preferred_barber || null });
   } catch (err) {
-    console.error('POST /api/bookings/:id/assign error:', err.message);
+    log.error('POST /api/bookings/:id/assign error:', err.message);
     res.status(500).json({ error: 'We could not change the team member. Please try again.' });
   }
 });
@@ -1470,7 +1471,7 @@ router.put('/api/bookings/:id', async (req, res) => {
           return res.status(409).json({ reason: check.reason, error: editClashText(check.reason, check.conflict, newMember) });
         }
       } catch (checkErr) {
-        console.error('PUT /api/bookings/:id availability check failed, saving anyway:', checkErr.message);
+        log.error('PUT /api/bookings/:id availability check failed, saving anyway:', checkErr.message);
       }
     }
 
@@ -1496,13 +1497,13 @@ router.put('/api/bookings/:id', async (req, res) => {
     Promise.resolve().then(async () => {
       if (business && business.google_access_token) await updateCalendarEvent(business, updated);
       if (business && updates.reminder_sent === false) await maybeScheduleReminder(business, updated);
-    }).catch(e => console.error('Booking edit follow-up error:', e.message));
+    }).catch(e => log.error('Booking edit follow-up error:', e.message));
 
     const by = req.staff ? req.staff.name : 'owner';
-    console.log(`✏️  Booking ${booking.id} edited by ${by}: ${booking.appointment_date} ${oldTime} ${booking.duration_minutes || '?'}m → ${date} ${time} ${duration}m${b.force ? ' (forced)' : ''}${texted ? ' (customer texted)' : ''}`);
+    log.info(`✏️  Booking ${booking.id} edited by ${by}: ${booking.appointment_date} ${oldTime} ${booking.duration_minutes || '?'}m → ${date} ${time} ${duration}m${b.force ? ' (forced)' : ''}${texted ? ' (customer texted)' : ''}`);
     res.json({ booking: updated, texted, timeChanged });
   } catch (err) {
-    console.error('PUT /api/bookings/:id error:', err.message);
+    log.error('PUT /api/bookings/:id error:', err.message);
     res.status(500).json({ error: 'We could not save the changes. Please try again.' });
   }
 });
@@ -1536,7 +1537,7 @@ router.post('/api/bookings/:id/no-show', async (req, res) => {
       .single();
     res.json({ booking: updated });
   } catch (err) {
-    console.error('POST /api/bookings/:id/no-show error:', err.message);
+    log.error('POST /api/bookings/:id/no-show error:', err.message);
     const status = err.type === 'StripeCardError' ? 402 : 500;
     res.status(status).json({ error: err.message || 'Failed to charge no-show deposit.' });
   }
@@ -1568,7 +1569,7 @@ router.get('/api/payments/status', async (req, res) => {
       province: shop.province || null,
     });
   } catch (err) {
-    console.error('GET /api/payments/status error:', err.message);
+    log.error('GET /api/payments/status error:', err.message);
     res.status(502).json({ error: 'Could not reach Stripe. Please try again.' });
   }
 });
@@ -1577,7 +1578,7 @@ router.post('/api/payments/connect', async (req, res) => {
   try {
     res.json({ url: await payments.onboardingLink(await loadShop(req.business.id)) });
   } catch (err) {
-    console.error('POST /api/payments/connect error:', err.message);
+    log.error('POST /api/payments/connect error:', err.message);
     res.status(err.status || 502).json({ error: err.status ? err.message : 'Could not start Stripe setup. Please try again.' });
   }
 });
@@ -1586,7 +1587,7 @@ router.post('/api/payments/stripe-dashboard', async (req, res) => {
   try {
     res.json({ url: await payments.stripeDashboardLink(await loadShop(req.business.id)) });
   } catch (err) {
-    console.error('POST /api/payments/stripe-dashboard error:', err.message);
+    log.error('POST /api/payments/stripe-dashboard error:', err.message);
     res.status(err.status || 502).json({ error: err.status ? err.message : 'Could not open Stripe. Please try again.' });
   }
 });
@@ -1600,7 +1601,7 @@ router.post('/api/bookings/:id/refund', async (req, res) => {
     const { data: updated } = await supabase.from('bookings').select('*').eq('id', booking.id).single();
     res.json({ booking: updated });
   } catch (err) {
-    console.error('POST /api/bookings/:id/refund error:', err.message);
+    log.error('POST /api/bookings/:id/refund error:', err.message);
     res.status(err.status || 502).json({ error: err.status ? err.message : (err.message || 'The refund did not go through.') });
   }
 });
@@ -1625,7 +1626,7 @@ router.post('/api/bookings/:id/waive-deposit', async (req, res) => {
       .single();
     res.json({ booking: updated });
   } catch (err) {
-    console.error('POST /api/bookings/:id/waive-deposit error:', err.message);
+    log.error('POST /api/bookings/:id/waive-deposit error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1643,7 +1644,7 @@ router.get('/api/queue/qr', async (req, res) => {
     res.set('Content-Type', 'image/png');
     res.send(qrBuffer);
   } catch (err) {
-    console.error('GET /api/queue/qr error:', err.message);
+    log.error('GET /api/queue/qr error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1654,7 +1655,7 @@ router.get('/api/queue', async (req, res) => {
     const queue = await queueService.getActiveQueue(req.business.id);
     res.json({ queue });
   } catch (err) {
-    console.error('GET /api/queue error:', err.message);
+    log.error('GET /api/queue error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1670,7 +1671,7 @@ router.post('/api/queue/:id/notify', async (req, res) => {
     );
     res.json({ entry });
   } catch (err) {
-    console.error('POST /api/queue/:id/notify error:', err.message);
+    log.error('POST /api/queue/:id/notify error:', err.message);
     res.status(400).json({ error: err.message });
   }
 });
@@ -1688,7 +1689,7 @@ router.post('/api/queue/:id/serve', async (req, res) => {
     if (error) throw error;
     res.json({ entry });
   } catch (err) {
-    console.error('POST /api/queue/:id/serve error:', err.message);
+    log.error('POST /api/queue/:id/serve error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1706,7 +1707,7 @@ router.post('/api/queue/:id/no-show', async (req, res) => {
     if (error) throw error;
     res.json({ entry });
   } catch (err) {
-    console.error('POST /api/queue/:id/no-show error:', err.message);
+    log.error('POST /api/queue/:id/no-show error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1724,7 +1725,7 @@ router.post('/api/queue/:id/remove', async (req, res) => {
     if (error) throw error;
     res.json({ entry });
   } catch (err) {
-    console.error('POST /api/queue/:id/remove error:', err.message);
+    log.error('POST /api/queue/:id/remove error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1778,10 +1779,10 @@ router.post('/api/auth/change-password', async (req, res) => {
 
     if (updateError) throw updateError;
 
-    console.log(`🔑 Password changed for business ${business.id}`);
+    log.info(`🔑 Password changed for business ${business.id}`);
     return res.json({ message: 'Password updated successfully' });
   } catch (err) {
-    console.error('POST /api/auth/change-password error:', err.message);
+    log.error('POST /api/auth/change-password error:', err.message);
     return res.status(500).json({ error: err.message });
   }
 });

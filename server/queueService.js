@@ -1,3 +1,4 @@
+const log = require('./log');
 const { createClient } = require('@supabase/supabase-js');
 const notificationService = require('./notificationService');
 const crypto = require('crypto');
@@ -169,9 +170,9 @@ async function autoExpireNoShows() {
 
     if (updateError) throw updateError;
 
-    console.log(`[queueService] Auto-expired ${expiredIds.length} no-show(s)`);
+    log.info(`[queueService] Auto-expired ${expiredIds.length} no-show(s)`);
   } catch (err) {
-    console.error('[queueService] autoExpireNoShows error:', err.message);
+    log.error('[queueService] autoExpireNoShows error:', err.message);
   }
 }
 

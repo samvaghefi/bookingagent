@@ -1,3 +1,4 @@
+const log = require('./log');
 const { ensureClient, isReturningCustomer } = require('./clientService');
 const { splitServiceNames } = require('./serviceMenu');
 const { createClient } = require('@supabase/supabase-js');
@@ -32,7 +33,7 @@ function convertToISODate(dateStr) {
     const date = new Date(cleanedDate);
     
     if (isNaN(date.getTime())) {
-      console.error('Failed to parse date:', dateStr, '-> cleaned:', cleanedDate);
+      log.error('Failed to parse date:', dateStr, '-> cleaned:', cleanedDate);
       return null;
     }
     
@@ -42,13 +43,13 @@ function convertToISODate(dateStr) {
     
     return `${year}-${month}-${day}`;
   } catch (error) {
-    console.error('Date conversion error:', error);
+    log.error('Date conversion error:', error);
     return null;
   }
 }
 
 if (!process.env.SUPABASE_URL || !process.env.SUPABASE_KEY) {
-  console.error('FATAL: SUPABASE_URL or SUPABASE_KEY is not set');
+  log.error('FATAL: SUPABASE_URL or SUPABASE_KEY is not set');
   process.exit(1);
 }
 
@@ -81,7 +82,7 @@ function extractBookingInfo(vapiData) {
   
   const customerPhone = customer.number;
   
-  console.log('Summary:', summary);
+  log.info('Summary:', summary);
   
   // Extract name - comprehensive approach
   let name = null;
@@ -230,7 +231,7 @@ async function findBusiness(phoneNumber, assistantId) {
   const { data, error } = await query.single();
   
   if (error) {
-    console.error('Error finding business:', error);
+    log.error('Error finding business:', error);
     return null;
   }
   
@@ -277,16 +278,16 @@ async function saveBooking(business, bookingData, vapiCallId, depositStatus = 'n
   if (error) {
     // If the error is about unknown columns, retry without the optional new fields
     if (error.message && error.message.includes('column')) {
-      console.warn('⚠️  Optional columns not found, retrying without them:', error.message);
+      log.warn('⚠️  Optional columns not found, retrying without them:', error.message);
       delete record.preferred_barber;
       delete record.is_new_customer;
       delete record.service_count;
       const retry = await supabase.from('bookings').insert(record).select().single();
       if (retry.error) {
-        console.error('Error saving booking:', retry.error);
+        log.error('Error saving booking:', retry.error);
         throw retry.error;
       }
-      console.log('Booking saved successfully:', retry.data.id);
+      log.info('Booking saved successfully:', retry.data.id);
       // Upsert client record — non-blocking (failure only logs a warning)
       await upsertClient(business, bookingData);
       if (depositsActive(business)) {
@@ -303,11 +304,11 @@ async function saveBooking(business, bookingData, vapiCallId, depositStatus = 'n
       }
       return retry.data;
     }
-    console.error('Error saving booking:', error);
+    log.error('Error saving booking:', error);
     throw error;
   }
 
-  console.log('Booking saved successfully:', data.id);
+  log.info('Booking saved successfully:', data.id);
   // Upsert client record — non-blocking (failure only logs a warning)
   await upsertClient(business, bookingData);
   if (depositsActive(business)) {

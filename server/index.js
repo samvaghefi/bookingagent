@@ -1,5 +1,6 @@
 // Tests set their own env (tests/setup.js): never load the real .env there
 if (process.env.NODE_ENV !== 'test') require('dotenv').config({ quiet: true });
+const log = require('./log');
 // Env vars: see CLAUDE.md → Environment Variables. Startup warns about missing ones.
 const express = require('express');
 const path = require('path');
@@ -107,12 +108,12 @@ function start() {
   const PORT = process.env.PORT || 3000;
   app.listen(PORT, () => {
     jobs.start();
-    console.log(`🚀 BookingAgent server running on port ${PORT} (${process.env.NODE_ENV}, Node ${process.version})`);
+    log.info(`🚀 BookingAgent server running on port ${PORT} (${process.env.NODE_ENV}, Node ${process.version})`);
     if (process.env.TEST_MODE === 'true') {
-      console.warn('⚠️  TEST MODE ACTIVE — Stripe sandbox; Twilio/Vapi still use live credentials');
+      log.warn('⚠️  TEST MODE ACTIVE — Stripe sandbox; Twilio/Vapi still use live credentials');
     }
     for (const [key, effect] of Object.entries(REQUIRED_ENV)) {
-      if (!process.env[key]) console.warn(`⚠️  ${key} is not set — ${effect}`);
+      if (!process.env[key]) log.warn(`⚠️  ${key} is not set — ${effect}`);
     }
   });
 }

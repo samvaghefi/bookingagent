@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 /**
  * Market research in the admin console (Market research tab).
@@ -43,12 +44,12 @@ function startJob(kind, req, res) {
   if (job.running) return res.status(409).json({ error: `A ${job.label} is already being made.`, startedAt: job.running });
   job.running = new Date().toISOString();
   job.lastError = null;
-  console.log(`Admin ${req.admin.email}: ${job.label} started`);
+  log.info(`Admin ${req.admin.email}: ${job.label} started`);
   Promise.resolve()
     .then(() => job.run())
-    .then(() => console.log(`[admin] ${job.label} complete`))
+    .then(() => log.info(`[admin] ${job.label} complete`))
     .catch(err => {
-      console.error(`[admin] ${job.label} failed:`, err.message);
+      log.error(`[admin] ${job.label} failed:`, err.message);
       job.lastError = { at: new Date().toISOString(), message: String(err.message).slice(0, 300) };
     })
     .finally(() => { job.running = null; });
@@ -91,7 +92,7 @@ function mountReportRoutes(router, requireAdmin) {
         jobs: { research: jobState(jobs.research), pricing: jobState(jobs.pricing) },
       });
     } catch (err) {
-      console.error('GET /admin/api/reports error:', err.message);
+      log.error('GET /admin/api/reports error:', err.message);
       res.status(500).json({ error: 'Couldn’t load the reports just now. Try again in a minute.' });
     }
   });
@@ -102,7 +103,7 @@ function mountReportRoutes(router, requireAdmin) {
     const { data, error } = await supabase.from('competitor_report_log')
       .select('report_html').eq('id', req.params.id).maybeSingle();
     if (error) {
-      console.error('GET /admin/reports/:id error:', error.message);
+      log.error('GET /admin/reports/:id error:', error.message);
       return res.status(500).send('Couldn’t load this report. Try again in a minute.');
     }
     if (!data || !data.report_html) return res.status(404).send('Report not found.');

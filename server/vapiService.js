@@ -1,3 +1,4 @@
+const log = require('./log');
 /**
  * Vapi AI Assistant Service
  * Handles creating, updating, and deleting Vapi voice assistants per business.
@@ -177,7 +178,7 @@ async function ensureTool(def) {
     }
     const created = await axios.post(`${VAPI_BASE}/tool`, def, { headers: vapiHeaders(), timeout: 15000 });
     toolIds[name] = created.data.id;
-    console.log(`Vapi ${name} tool created: ${created.data.id}`);
+    log.info(`Vapi ${name} tool created: ${created.data.id}`);
     return created.data.id;
   } catch (err) {
     throw new Error(vapiError(err));
@@ -353,7 +354,7 @@ async function createVapiAssistant(business, { services = [], businessHours = nu
     throw new Error(vapiError(err));
   }
 
-  console.log(`Vapi assistant created for ${business.name}: ${created.id}`);
+  log.info(`Vapi assistant created for ${business.name}: ${created.id}`);
   return created.id;
 }
 
@@ -376,7 +377,7 @@ async function attachPhoneNumber(phoneNumber, assistantId, name) {
       if (existing.assistantId !== assistantId) {
         await axios.patch(`${VAPI_BASE}/phone-number/${existing.id}`, { assistantId }, { headers: vapiHeaders(), timeout: 15000 });
       }
-      console.log(`Vapi number ${phoneNumber} linked to assistant ${assistantId}`);
+      log.info(`Vapi number ${phoneNumber} linked to assistant ${assistantId}`);
       return existing.id;
     }
     const res = await axios.post(`${VAPI_BASE}/phone-number`, {
@@ -387,7 +388,7 @@ async function attachPhoneNumber(phoneNumber, assistantId, name) {
       assistantId,
       name: String(name || 'Bimbly').substring(0, 40),
     }, { headers: vapiHeaders(), timeout: 20000 });
-    console.log(`Vapi number registered: ${phoneNumber} → assistant ${assistantId}`);
+    log.info(`Vapi number registered: ${phoneNumber} → assistant ${assistantId}`);
     return res.data.id;
   } catch (err) {
     throw new Error(vapiError(err));
@@ -405,7 +406,7 @@ async function deleteVapiAssistant(assistantId) {
   } catch (err) {
     throw new Error(vapiError(err));
   }
-  console.log(`Vapi assistant deleted: ${assistantId}`);
+  log.info(`Vapi assistant deleted: ${assistantId}`);
 }
 
 // ── rebuildAndPatchVapiPrompt ─────────────────────────────────────────────────
@@ -452,7 +453,7 @@ async function rebuildAndPatchVapiPrompt(business, services) {
     throw new Error(vapiError(err));
   }
 
-  console.log(`Vapi prompt rebuilt for ${business.name} (${assistantId})`);
+  log.info(`Vapi prompt rebuilt for ${business.name} (${assistantId})`);
 }
 
 // ── Keep tool definitions current ─────────────────────────────────────────────
@@ -464,7 +465,7 @@ async function syncToolDefinitions() {
     await axios.patch(`${VAPI_BASE}/tool/${id}`, { function: def.function, server: def.server, ...(def.messages ? { messages: def.messages } : {}) },
       { headers: vapiHeaders(), timeout: 15000 }).catch(err => { throw new Error(vapiError(err)); });
   }
-  console.log('Vapi tool definitions updated');
+  log.info('Vapi tool definitions updated');
 }
 
 module.exports = { IDENTIFY_TOOL, callToolDefs, MODEL_MAX_TOKENS, SILENCE_TIMEOUT_SECONDS, withCallTools, webhookServer, createVapiAssistant, deleteVapiAssistant, buildSystemPrompt, rebuildAndPatchVapiPrompt, ensureAvailabilityTool, ensureServiceTool, syncToolDefinitions, attachPhoneNumber, greetingFor, AVAILABILITY_TOOL, SERVICE_TOOL, CALLER_TOOL, BOOKING_TOOL, LEGACY_BOOKING_TOOL_ID };

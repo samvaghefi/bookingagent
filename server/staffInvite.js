@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 /**
  * Team member invite and password emails (Settings → Team).
@@ -169,12 +170,12 @@ function mailer() {
 async function sendInvite(business, staff) {
   const msg = buildInviteEmail(business, staff, setPasswordLink(staff, 'invite'));
   await mailer().send(msg);
-  console.log(`📧 Team invite sent to ${staff.member_name} (${business.id || business.name})`);
+  log.info(`📧 Team invite sent to ${staff.member_name} (${business.id || business.name})`);
 }
 
 async function sendStaffReset(staff, shopName) {
   await mailer().send(buildResetEmail(staff, setPasswordLink(staff, 'reset'), shopName));
-  console.log(`📧 Team password reset email sent (${staff.id})`);
+  log.info(`📧 Team password reset email sent (${staff.id})`);
 }
 
 module.exports = {

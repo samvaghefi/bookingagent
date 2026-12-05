@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 // Owner-only operations called with the x-admin-key header (ADMIN_SECRET):
 // Vapi assistant/template maintenance, Twilio number release, resending the
@@ -25,13 +26,13 @@ router.post('/admin/generate-research-report', async (req, res) => {
   }
 
   const startTime = Date.now();
-  console.log(`[research-report] Starting at ${new Date().toISOString()}`);
+  log.info(`[research-report] Starting at ${new Date().toISOString()}`);
 
   // Fire and forget — don't await so response returns immediately
   const { generateResearchReport } = require('../competitor-monitor/researchReport');
   generateResearchReport()
-    .then(() => console.log(`[research-report] Completed in ${Math.round((Date.now() - startTime) / 1000)}s`))
-    .catch(err => console.error('[research-report] Failed:', err.message));
+    .then(() => log.info(`[research-report] Completed in ${Math.round((Date.now() - startTime) / 1000)}s`))
+    .catch(err => log.error('[research-report] Failed:', err.message));
 
   return res.json({
     status: 'generating',
@@ -125,12 +126,12 @@ router.post('/admin/release-twilio-numbers', async (req, res) => {
 
       await twilioClient.incomingPhoneNumbers(records[0].sid).remove();
       results.push({ number: num, status: 'released', sid: records[0].sid });
-      console.log(`Admin released Twilio number: ${num} (${records[0].sid})`);
+      log.info(`Admin released Twilio number: ${num} (${records[0].sid})`);
     }
 
     res.json({ ok: true, results });
   } catch (err) {
-    console.error('/admin/release-twilio-numbers error:', err.message);
+    log.error('/admin/release-twilio-numbers error:', err.message);
     res.status(500).json({ error: err.message, results });
   }
 });
@@ -323,17 +324,17 @@ router.post('/admin/test-provisioning', express.json(), async (req, res) => {
   let twilioPhone   = null;
   let vapiAssistantId = null;
 
-  console.log(`🧪 Test provisioning started: ${businessName} (${email})`);
+  log.info(`🧪 Test provisioning started: ${businessName} (${email})`);
 
   // Step a: Create business
   try {
     const biz = await createBusiness({ businessName, ownerName, email, phone, businessType, plan });
     businessId = biz.id;
     steps.businessCreated = { id: biz.id, name: biz.name };
-    console.log(`  ✅ Business created: ${biz.id}`);
+    log.info(`  ✅ Business created: ${biz.id}`);
   } catch (err) {
     errors.push({ step: 'businessCreated', error: err.message });
-    console.error('  ❌ Business creation failed:', err.message);
+    log.error('  ❌ Business creation failed:', err.message);
     return res.json({ success: false, steps, errors });
   }
 
@@ -342,10 +343,10 @@ router.post('/admin/test-provisioning', express.json(), async (req, res) => {
     const biz = { id: businessId, name: businessName, email };
     twilioPhone = await provisionPhoneNumber(biz, city, province);
     steps.twilioProvisioned = { phoneNumber: twilioPhone };
-    console.log(`  ✅ Twilio provisioned: ${twilioPhone}`);
+    log.info(`  ✅ Twilio provisioned: ${twilioPhone}`);
   } catch (err) {
     errors.push({ step: 'twilioProvisioned', error: err.message });
-    console.error('  ❌ Twilio provisioning failed:', err.message);
+    log.error('  ❌ Twilio provisioning failed:', err.message);
     // Cleanup business
     await supabase.from('businesses').delete().eq('id', businessId);
     return res.json({ success: false, steps, errors });
@@ -356,12 +357,12 @@ router.post('/admin/test-provisioning', express.json(), async (req, res) => {
     const biz = { id: businessId, name: businessName, email, twilio_phone: twilioPhone, plan };
     vapiAssistantId = await createVapiAssistant(biz);
     steps.vapiCreated = { assistantId: vapiAssistantId };
-    console.log(`  ✅ Vapi assistant created: ${vapiAssistantId}`);
+    log.info(`  ✅ Vapi assistant created: ${vapiAssistantId}`);
   } catch (err) {
     errors.push({ step: 'vapiCreated', error: err.message });
-    console.error('  ❌ Vapi creation failed:', err.message);
+    log.error('  ❌ Vapi creation failed:', err.message);
     // Rollback Twilio + business
-    try { await releasePhoneNumber(twilioPhone); } catch (e) { console.warn('Rollback Twilio failed:', e.message); }
+    try { await releasePhoneNumber(twilioPhone); } catch (e) { log.warn('Rollback Twilio failed:', e.message); }
     await supabase.from('businesses').delete().eq('id', businessId);
     return res.json({ success: false, steps, errors });
   }
@@ -377,10 +378,10 @@ router.post('/admin/test-provisioning', express.json(), async (req, res) => {
       trial_ends_at: trialEndsAt,
     }).eq('id', businessId);
     steps.supabaseUpdated = true;
-    console.log('  ✅ Supabase updated');
+    log.info('  ✅ Supabase updated');
   } catch (err) {
     errors.push({ step: 'supabaseUpdated', error: err.message });
-    console.error('  ❌ Supabase update failed:', err.message);
+    log.error('  ❌ Supabase update failed:', err.message);
   }
 
   // Step f: Welcome email
@@ -389,10 +390,10 @@ router.post('/admin/test-provisioning', express.json(), async (req, res) => {
     const biz = { id: businessId, name: businessName, email, phone, plan, twilio_phone: twilioPhone, vapi_assistant_id: vapiAssistantId, trial_ends_at: trialEndsAt };
     await sendWelcomeEmail(biz);
     steps.welcomeEmailSent = true;
-    console.log('  ✅ Welcome email sent');
+    log.info('  ✅ Welcome email sent');
   } catch (err) {
     errors.push({ step: 'welcomeEmailSent', error: err.message });
-    console.error('  ❌ Welcome email failed:', err.message);
+    log.error('  ❌ Welcome email failed:', err.message);
   }
 
   // Step g: Internal notification
@@ -400,37 +401,37 @@ router.post('/admin/test-provisioning', express.json(), async (req, res) => {
     const biz = { id: businessId, name: businessName, owner_name: ownerName, email, phone, business_type: businessType, plan, twilio_phone: twilioPhone, vapi_assistant_id: vapiAssistantId };
     await sendInternalSignupNotification(biz);
     steps.internalNotificationSent = true;
-    console.log('  ✅ Internal notification sent');
+    log.info('  ✅ Internal notification sent');
   } catch (err) {
     errors.push({ step: 'internalNotificationSent', error: err.message });
-    console.error('  ❌ Internal notification failed:', err.message);
+    log.error('  ❌ Internal notification failed:', err.message);
   }
 
   // Step h: Schedule cleanup
   if (cleanup) {
     steps.cleanupScheduled = true;
     setTimeout(async () => {
-      console.log('🧹 Running test cleanup...');
+      log.info('🧹 Running test cleanup...');
       try {
         if (vapiAssistantId) await deleteVapiAssistant(vapiAssistantId);
-        console.log('  ✅ Vapi assistant deleted');
-      } catch (e) { console.warn('  ⚠️  Vapi cleanup failed:', e.message); }
+        log.info('  ✅ Vapi assistant deleted');
+      } catch (e) { log.warn('  ⚠️  Vapi cleanup failed:', e.message); }
       try {
         if (twilioPhone) await releasePhoneNumber(twilioPhone);
-        console.log('  ✅ Twilio number released');
-      } catch (e) { console.warn('  ⚠️  Twilio cleanup failed:', e.message); }
+        log.info('  ✅ Twilio number released');
+      } catch (e) { log.warn('  ⚠️  Twilio cleanup failed:', e.message); }
       try {
         if (businessId) await supabase.from('businesses').delete().eq('id', businessId);
-        console.log('  ✅ Business record deleted');
-      } catch (e) { console.warn('  ⚠️  Supabase cleanup failed:', e.message); }
-      console.log('🧹 Test cleanup complete');
+        log.info('  ✅ Business record deleted');
+      } catch (e) { log.warn('  ⚠️  Supabase cleanup failed:', e.message); }
+      log.info('🧹 Test cleanup complete');
     }, 5000);
   } else {
     steps.cleanupScheduled = false;
   }
 
   const success = errors.length === 0;
-  console.log(`🧪 Test provisioning ${success ? 'PASSED ✅' : 'FAILED ❌'} (${errors.length} errors)`);
+  log.info(`🧪 Test provisioning ${success ? 'PASSED ✅' : 'FAILED ❌'} (${errors.length} errors)`);
   res.json({ success, steps, errors });
 });
 

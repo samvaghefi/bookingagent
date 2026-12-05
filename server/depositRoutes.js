@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 // Public no-show deposit pages (/deposit/:token, success, cancel). No auth: the
 // token is a signed JWT.
@@ -46,7 +47,7 @@ router.get('/deposit/:token', async (req, res, next) => {
     }
     res.redirect(await payments.createDepositCheckout(business, booking));
   } catch (err) {
-    console.error('GET /deposit/:token error:', err.message);
+    log.error('GET /deposit/:token error:', err.message);
     res.status(500).send('Something went wrong. Please try again or contact us.');
   }
 });

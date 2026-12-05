@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 // POST /webhook/booking — everything Vapi sends during and after a call:
 // tool calls (checkAvailability, lookupService, saveCallerDetails, identifyCaller,
@@ -25,8 +26,8 @@ const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY
 // Webhook endpoint for Vapi calls
 router.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => {
   try {
-    console.log('📞 Received booking webhook');
-    console.log('Message type:', req.body?.message?.type);
+    log.info('📞 Received booking webhook');
+    log.info('Message type:', req.body?.message?.type);
 
     const message = req.body.message || req.body;
     const messageType = message.type;
@@ -34,7 +35,7 @@ router.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => 
     // ── Type A: Custom Tool Call ──────────────────────────────────────────────
     if (messageType === 'tool-calls') {
       const toolCalls = message.toolCallList || message.toolCalls || [];
-      console.log('Tool calls received:', toolCalls.map(tc => tc.function?.name).join(', '));
+      log.info('Tool calls received:', toolCalls.map(tc => tc.function?.name).join(', '));
 
       const phoneNumber = message.call?.customer?.number;
       const assistantId = message.call?.assistantId;
@@ -47,12 +48,12 @@ router.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => 
 
       const business = toolCalls.length ? await findBusiness(phoneNumber, assistantId) : null;
       if (!business) {
-        console.log('⚠️  Business not found for phone:', phoneNumber);
+        log.info('⚠️  Business not found for phone:', phoneNumber);
         return res.status(200).json({
           results: toolCalls.map(tc => ({ toolCallId: tc.id, result: 'Error: business not found' }))
         });
       }
-      console.log(`✅ Found business: ${business.name}`);
+      log.info(`✅ Found business: ${business.name}`);
 
       // checkAvailability: answer every availability question from the live calendar
       const results = [];
@@ -62,10 +63,10 @@ router.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => 
         try {
           result = await handleCheckAvailability(business, args, { onAvailable: slot => rememberAvailable(callId, slot) });
         } catch (err) {
-          console.error('❌ checkAvailability failed:', err.message);
+          log.error('❌ checkAvailability failed:', err.message);
           result = "I couldn't check the schedule just now. Tell the caller you'll book their preferred time and the shop will text to confirm, then call bookAppointment.";
         }
-        console.log('📅 checkAvailability', JSON.stringify(args), '→', result);
+        log.info('📅 checkAvailability', JSON.stringify(args), '→', result);
         results.push({ toolCallId: tc.id, result });
       }
 
@@ -74,7 +75,7 @@ router.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => 
       for (const tc of toolCalls.filter(t => t.function?.name === 'identifyCaller')) {
         const onFile = await callerOnFile(business, phoneNumber, { withLastVisit: true });
         const result = identifyCallerReply(onFile, business.timezone || undefined);
-        console.log('🪪 identifyCaller →', onFile.kind);
+        log.info('🪪 identifyCaller →', onFile.kind);
         results.push({ toolCallId: tc.id, result });
       }
 
@@ -82,7 +83,7 @@ router.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => 
       for (const tc of toolCalls.filter(t => t.function?.name === 'saveCallerDetails')) {
         const args = parseArgs(tc);
         await rememberCaller(callId, args);
-        console.log('👤 saveCallerDetails', JSON.stringify(args));
+        log.info('👤 saveCallerDetails', JSON.stringify(args));
         results.push({ toolCallId: tc.id, result: args.customerName ? `Saved: ${args.customerName}. Carry on with the booking.` : 'No name was given. Ask the caller for their name, then call saveCallerDetails again.' });
       }
 
@@ -93,10 +94,10 @@ router.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => 
         try {
           result = await handleLookupService(business, args);
         } catch (err) {
-          console.error('❌ lookupService failed:', err.message);
+          log.error('❌ lookupService failed:', err.message);
           result = "I couldn't look up the service menu just now. Tell the caller the shop will confirm the price and time by text, and carry on with the booking.";
         }
-        console.log('💇 lookupService', JSON.stringify(args), '→', result);
+        log.info('💇 lookupService', JSON.stringify(args), '→', result);
         results.push({ toolCallId: tc.id, result });
       }
 
@@ -107,7 +108,7 @@ router.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => 
 
       const toolCallArgs = parseArgs(toolCall);
       const bookingData = extractFromToolCall(toolCallArgs);
-      console.log('Extracted booking data:', bookingData);
+      log.info('Extracted booking data:', bookingData);
 
       // The model sometimes calls bookAppointment with no (or some) arguments and then
       // repeats the empty call. Fill gaps from what this call already confirmed.
@@ -126,10 +127,10 @@ router.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => 
           // so the caller isn't lost; the shop has their number.
           bookingData.name = 'Phone caller (name not given)';
           bookingData.specialRequests = [bookingData.specialRequests !== 'none' && bookingData.specialRequests, 'Name not captured on the call'].filter(Boolean).join(' · ');
-          console.log('⚠️  bookAppointment kept arriving without a name; booking with a placeholder name');
+          log.info('⚠️  bookAppointment kept arriving without a name; booking with a placeholder name');
           incomplete = null;
         } else {
-          console.log(`🚫 bookAppointment called with missing fields (attempt ${attempts}), not saved:`, JSON.stringify(toolCallArgs));
+          log.info(`🚫 bookAppointment called with missing fields (attempt ${attempts}), not saved:`, JSON.stringify(toolCallArgs));
           let reply = incomplete;
           if (attempts >= 5) {
             // Stuck: stop the loop so the call doesn't end in silence. The shop has the caller's number.
@@ -155,7 +156,7 @@ router.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => 
           .eq('appointment_time', `${String(bookingData.time).slice(0, 5)}:00`)
           .limit(1);
         if (dupes && dupes.length) {
-          console.log('ℹ️  Duplicate bookAppointment on the same call, not saved again');
+          log.info('ℹ️  Duplicate bookAppointment on the same call, not saved again');
           results.push({ toolCallId: toolCall.id, result: bookedMessage(bookingData, business.timezone, { repeat: true }) });
           return res.status(200).json({ results });
         }
@@ -166,7 +167,7 @@ router.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => 
         date: bookingData.date, time: bookingData.time, service: bookingData.service, preferredBarber: bookingData.preferredBarber,
       });
       if (!slot.ok) {
-        console.log('🚫 Booking refused, time not available:', bookingData.date, bookingData.time);
+        log.info('🚫 Booking refused, time not available:', bookingData.date, bookingData.time);
         results.push({ toolCallId: toolCall.id, result: slot.message });
         return res.status(200).json({ results });
       }
@@ -188,7 +189,7 @@ router.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => 
           .update({ sms_sent: true, email_sent: true })
           .eq('id', savedBooking.id);
       } catch (notificationError) {
-        console.error('⚠️  Notification error:', notificationError);
+        log.error('⚠️  Notification error:', notificationError);
       }
 
       // Respond to Vapi with what was booked, so the AI confirms and wraps up instead of retrying
@@ -206,17 +207,17 @@ router.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => 
       // Every call goes into call_log with its Vapi cost (admin console). Never throws.
       await recordCall(message, business && business.id);
       if (!business) {
-        console.log('⚠️  Business not found for phone:', phoneNumber);
+        log.info('⚠️  Business not found for phone:', phoneNumber);
         return res.status(200).json({ success: false, message: 'Business not found' });
       }
 
-      console.log(`✅ Found business: ${business.name}`);
+      log.info(`✅ Found business: ${business.name}`);
 
       // The bookAppointment tool is the source of truth. If it was used on this
       // call (booked, or refused because the time was taken), don't re-create a
       // booking from the transcript.
       if (JSON.stringify(message).includes('bookAppointment')) {
-        console.log('ℹ️  End-of-call report: booking handled by the bookAppointment tool, skipping fallback');
+        log.info('ℹ️  End-of-call report: booking handled by the bookAppointment tool, skipping fallback');
         return res.status(200).json({ success: true, skipped: 'handled_by_tool' });
       }
       if (callId) {
@@ -227,10 +228,10 @@ router.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => 
       }
 
       const bookingData = extractBookingInfo(req.body);
-      console.log('Extracted booking data:', bookingData);
+      log.info('Extracted booking data:', bookingData);
 
       if (!bookingData.customerPhone || !bookingData.name || !bookingData.date || !bookingData.time) {
-        console.log('⚠️  Incomplete booking data:', bookingData);
+        log.info('⚠️  Incomplete booking data:', bookingData);
         return res.status(200).json({ success: false, message: 'Incomplete booking data' });
       }
 
@@ -247,7 +248,7 @@ router.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => 
           .update({ sms_sent: true, email_sent: true })
           .eq('id', savedBooking.id);
       } catch (notificationError) {
-        console.error('⚠️  Notification error:', notificationError);
+        log.error('⚠️  Notification error:', notificationError);
       }
 
       return res.status(200).json({ success: true, bookingId: savedBooking.id });
@@ -257,7 +258,7 @@ router.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => 
     return res.status(200).json({ received: true });
 
   } catch (error) {
-    console.error('❌ Webhook error:', error);
+    log.error('❌ Webhook error:', error);
     res.status(500).json({ success: false, error: error.message });
   }
 });

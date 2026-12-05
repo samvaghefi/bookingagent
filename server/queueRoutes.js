@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 // Walk-in queue, public: the check-in form (/q/:businessId) and the live
 // "your place in line" page (/line/:token).
@@ -71,7 +72,7 @@ router.post('/q/:businessId', async (req, res) => {
     }
     res.json({ position: result.position, statusUrl }); // not the row: it has their phone number
   } catch (err) {
-    console.error('POST /q/:businessId error:', err.message);
+    log.error('POST /q/:businessId error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -84,7 +85,7 @@ router.get('/line/:token', async (req, res) => {
     const { data: business } = await supabase.from('businesses').select('name, address, logo_url').eq('id', found.entry.business_id).single();
     res.set('Cache-Control', 'no-store').send(queueStatusPage.page(business || {}, req.params.token));
   } catch (err) {
-    console.error('GET /line/:token error:', err.message);
+    log.error('GET /line/:token error:', err.message);
     res.status(500).send('Something went wrong. Please ask at the front desk.');
   }
 });
@@ -95,7 +96,7 @@ router.get('/line/:token/data', async (req, res) => {
     if (!found) return res.status(404).json({ error: 'Not found' });
     res.set('Cache-Control', 'no-store').json(queueStatusPage.queueView(found.queue, found.entry));
   } catch (err) {
-    console.error('GET /line/:token/data error:', err.message);
+    log.error('GET /line/:token/data error:', err.message);
     res.status(500).json({ error: 'Something went wrong' });
   }
 });

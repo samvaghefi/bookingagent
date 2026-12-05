@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 /**
  * Security middleware shared by the server.
@@ -39,7 +40,7 @@ function limiter({ windowMinutes, max, methods = ['POST'], message }) {
     keyGenerator: req => ipKeyGenerator(clientIp(req)),
     skip: req => !methods.includes(req.method),
     handler: (req, res) => {
-      console.warn(`⚠️  Rate limit: ${req.method} ${req.path} from ${clientIp(req)}`);
+      log.warn(`⚠️  Rate limit: ${req.method} ${req.path} from ${clientIp(req)}`);
       res.status(429).json({ error: message || 'Too many attempts. Please wait a few minutes and try again.' });
     },
   });
@@ -87,10 +88,10 @@ function vapiWebhookAuth() {
     // Never log the values, only what's wrong
     const why = got ? `wrong secret (got ${got.length} chars, expected ${secret.length})` : 'no secret header';
     if (process.env.VAPI_WEBHOOK_ENFORCE === 'true') {
-      console.warn(`⛔ Vapi webhook rejected: ${why}, type: ${type}, from ${clientIp(req)}`);
+      log.warn(`⛔ Vapi webhook rejected: ${why}, type: ${type}, from ${clientIp(req)}`);
       return res.status(401).json({ error: 'Unauthorized' });
     }
-    console.warn(`⚠️  Vapi webhook not verified (not enforced yet): ${why}, type: ${type}`);
+    log.warn(`⚠️  Vapi webhook not verified (not enforced yet): ${why}, type: ${type}`);
     next();
   };
 }

@@ -1,3 +1,4 @@
+const log = require('./log');
 const Stripe = require('stripe');
 
 const stripe = Stripe(
@@ -51,7 +52,7 @@ async function changeSubscriptionPlan(subscriptionId, plan) {
   if (!item) throw new Error('Subscription has no items.');
   if (item.price?.id === priceId) return sub;
 
-  console.log(`🔁 Changing subscription ${subscriptionId} to plan: ${plan}`);
+  log.info(`🔁 Changing subscription ${subscriptionId} to plan: ${plan}`);
   return stripe.subscriptions.update(subscriptionId, {
     items: [{ id: item.id, price: priceId }],
     proration_behavior: 'create_prorations',
@@ -61,7 +62,7 @@ async function changeSubscriptionPlan(subscriptionId, plan) {
 
 // Cancel a subscription at the end of the current billing period
 async function cancelSubscription(subscriptionId) {
-  console.log(`🚫 Cancelling subscription at period end: ${subscriptionId}`);
+  log.info(`🚫 Cancelling subscription at period end: ${subscriptionId}`);
   return stripe.subscriptions.update(subscriptionId, {
     cancel_at_period_end: true,
   });
@@ -80,7 +81,7 @@ async function createCheckoutSession(businessId, businessEmail, plan = 'solo') {
   if (!priceId) throw new Error(`No Stripe price ID configured for plan: ${plan} (TEST_MODE=${process.env.TEST_MODE})`);
 
   const mode = process.env.TEST_MODE === 'true' ? 'TEST' : 'LIVE';
-  console.log(`🛒 [${mode}] Creating checkout session for business: ${businessId} (plan: ${plan})`);
+  log.info(`🛒 [${mode}] Creating checkout session for business: ${businessId} (plan: ${plan})`);
 
   return stripe.checkout.sessions.create({
     mode: 'subscription',

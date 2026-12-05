@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 /**
  * reminderService.js — SMS appointment reminders
@@ -40,7 +41,7 @@ async function claimReminder(bookingId) {
     .eq('reminder_sent', false)
     .select('id');
   if (error) {
-    console.error(`reminder claim failed for booking ${bookingId}:`, error.message);
+    log.error(`reminder claim failed for booking ${bookingId}:`, error.message);
     return false;
   }
   return Array.isArray(data) && data.length > 0;
@@ -51,7 +52,7 @@ async function releaseReminder(bookingId) {
     .from('bookings')
     .update({ reminder_sent: false })
     .eq('id', bookingId);
-  if (error) console.error(`reminder release failed for booking ${bookingId}:`, error.message);
+  if (error) log.error(`reminder release failed for booking ${bookingId}:`, error.message);
 }
 
 // Claim, send, release on failure. Returns true when the text went out.
@@ -94,7 +95,7 @@ async function sendDueReminders() {
     .not('customer_phone', 'is', null);
 
   if (error) {
-    console.error('sendDueReminders: query error:', error.message);
+    log.error('sendDueReminders: query error:', error.message);
     return 0;
   }
   if (!bookings?.length) return 0;
@@ -126,11 +127,11 @@ async function sendDueReminders() {
     try {
       if (await sendOnce(business, booking)) sent++;
     } catch (err) {
-      console.error(`sendDueReminders: error for booking ${booking.id}:`, err.message);
+      log.error(`sendDueReminders: error for booking ${booking.id}:`, err.message);
     }
   }
 
-  if (sent > 0) console.log(`⏰ Reminders sent: ${sent}`);
+  if (sent > 0) log.info(`⏰ Reminders sent: ${sent}`);
   return sent;
 }
 

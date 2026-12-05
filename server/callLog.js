@@ -1,4 +1,5 @@
 'use strict';
+const log = require('./log');
 
 /**
  * callLog — one row per AI phone call (table call_log), with what Vapi charged for it.
@@ -70,7 +71,7 @@ async function recordCall(message, businessId) {
     const { error } = await supabase.from('call_log').upsert(row);
     if (error) throw error;
   } catch (err) {
-    console.error('call_log write failed:', err.message);
+    log.error('call_log write failed:', err.message);
   }
 }
 

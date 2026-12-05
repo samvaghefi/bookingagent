@@ -1,3 +1,4 @@
+const log = require('./log');
 const express = require('express');
 const { planAllowsStaff, staffToken } = require('./staffAccess');
 const staffInvite = require('./staffInvite');
@@ -68,7 +69,7 @@ function signupBounce(res, error) {
 router.post('/signup/google', (req, res) => {
   const { errors, values } = validateSignup(req.body || {}, { method: 'google' });
   if (Object.keys(errors).length) {
-    console.log('📝 Google signup rejected, invalid fields:', Object.keys(errors).join(', '));
+    log.info('📝 Google signup rejected, invalid fields:', Object.keys(errors).join(', '));
     return signupBounce(res, 'invalid');
   }
 
@@ -97,7 +98,7 @@ router.post('/signup/google', (req, res) => {
     prompt: 'select_account',
     state,
   });
-  console.log(`📝 Google signup started: ${businessName} (${plan})`);
+  log.info(`📝 Google signup started: ${businessName} (${plan})`);
   res.redirect(303, url);
 });
 
@@ -124,7 +125,7 @@ async function handleGoogleSignup(req, res) {
     oauth2Client.setCredentials(tokens);
     ({ data: userInfo } = await google.oauth2({ version: 'v2', auth: oauth2Client }).userinfo.get());
   } catch (err) {
-    console.error('❌ Google signup token exchange failed:', err.message);
+    log.error('❌ Google signup token exchange failed:', err.message);
     return signupBounce(res, 'google_failed');
   }
 
@@ -139,16 +140,16 @@ async function handleGoogleSignup(req, res) {
     business = await createBusiness({ ...payload.shop, ownerName, email, passwordHash: null });
   } catch (err) {
     if (err.isUserFacing) return signupBounce(res, 'exists');
-    console.error('❌ Google signup createBusiness failed:', err.message);
+    log.error('❌ Google signup createBusiness failed:', err.message);
     return signupBounce(res, 'google_failed');
   }
 
   try {
     const session = await createCheckoutSession(business.id, email, business.plan);
-    console.log(`✅ Google signup: ${business.name} (${email}) → checkout`);
+    log.info(`✅ Google signup: ${business.name} (${email}) → checkout`);
     return res.redirect(303, session.url);
   } catch (err) {
-    console.error('❌ Google signup checkout failed for business:', business.id, err.message);
+    log.error('❌ Google signup checkout failed for business:', business.id, err.message);
     return signupBounce(res, 'google_failed');
   }
 }
@@ -187,7 +188,7 @@ router.get('/auth/dashboard/callback', async (req, res) => {
       .single();
 
     if (error || !business) {
-      console.log(`⚠️  Dashboard login attempt for unknown email: ${email}`);
+      log.info(`⚠️  Dashboard login attempt for unknown email: ${email}`);
       return res.redirect(loginUrl({ error: 'no_account' }));
     }
 
@@ -198,10 +199,10 @@ router.get('/auth/dashboard/callback', async (req, res) => {
       { expiresIn: '7d' }
     );
 
-    console.log(`✅ Dashboard login: ${business.name} (${email})`);
+    log.info(`✅ Dashboard login: ${business.name} (${email})`);
     res.redirect(dashboardUrl({ token }));
   } catch (err) {
-    console.error('❌ Dashboard OAuth callback error:', err.message);
+    log.error('❌ Dashboard OAuth callback error:', err.message);
     res.redirect(loginUrl({ error: 'auth_failed' }));
   }
 });
@@ -405,7 +406,7 @@ async function staffLogin(email, password, res) {
     return res.status(403).json({ error: `Team member sign-in is part of the Starter and Pro plans. Ask ${business.name} to upgrade.` });
   }
   await supabase.from('staff_accounts').update({ last_login_at: new Date().toISOString() }).eq('id', staff.id);
-  console.log(`✅ Team member login: ${staff.member_name} at ${business.name}`);
+  log.info(`✅ Team member login: ${staff.member_name} at ${business.name}`);
   return res.json({ token: staffToken(staff) });
 }
 
@@ -444,10 +445,10 @@ router.post('/auth/login', async (req, res) => {
       { expiresIn: '7d' }
     );
 
-    console.log(`✅ Email/password login: ${business.name} (${email})`);
+    log.info(`✅ Email/password login: ${business.name} (${email})`);
     return res.json({ token });
   } catch (err) {
-    console.error('❌ /auth/login error:', err.message);
+    log.error('❌ /auth/login error:', err.message);
     return res.status(500).json({ error: 'Login failed' });
   }
 });
@@ -497,10 +498,10 @@ router.post('/auth/forgot-password', async (req, res) => {
       html:    `<p>Hi ${require('./security').escapeHtml(business.name)},</p><p>Click the link below to reset your password. This link expires in 1 hour.</p><p><a href="${resetLink}">Reset my password</a></p><p>If you didn't request this, you can ignore this email.</p><p>— The Bimbly Team</p>`,
     });
 
-    console.log(`📧 Password reset email sent to ${email}`);
+    log.info(`📧 Password reset email sent to ${email}`);
     return res.json({ message: 'If that email exists, a reset link has been sent' });
   } catch (err) {
-    console.error('❌ /auth/forgot-password error:', err.message);
+    log.error('❌ /auth/forgot-password error:', err.message);
     return res.status(500).json({ error: 'Failed to send reset email' });
   }
 });
@@ -635,10 +636,10 @@ router.post('/auth/reset-password', async (req, res) => {
 
     if (error) throw error;
 
-    console.log(`🔑 Password reset for ${decoded.email}`);
+    log.info(`🔑 Password reset for ${decoded.email}`);
     return res.json({ message: 'Password reset successfully' });
   } catch (err) {
-    console.error('❌ /auth/reset-password error:', err.message);
+    log.error('❌ /auth/reset-password error:', err.message);
     return res.status(500).json({ error: 'Failed to reset password' });
   }
 });
@@ -761,7 +762,7 @@ router.post('/auth/staff/set-password', async (req, res) => {
       .update({ password_hash: await bcrypt.hash(password, 10), password_changed_at: now })
       .eq('id', found.staff.id).select().single();
     if (error || !saved) throw error || new Error('not saved');
-    console.log(`🔑 Team member set their password: ${saved.member_name} (${saved.business_id})`);
+    log.info(`🔑 Team member set their password: ${saved.member_name} (${saved.business_id})`);
 
     // Sign them straight in when the shop's plan allows team sign-ins
     const { data: business } = await supabase.from('businesses').select('id, plan').eq('id', saved.business_id).maybeSingle();
@@ -771,7 +772,7 @@ router.post('/auth/staff/set-password', async (req, res) => {
     }
     return res.json({ redirect: loginUrl() });
   } catch (err) {
-    console.error('❌ /auth/staff/set-password error:', err?.message);
+    log.error('❌ /auth/staff/set-password error:', err?.message);
     return res.status(500).json({ error: 'We could not save your password. Please try again.' });
   }
 });

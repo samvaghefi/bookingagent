@@ -1,9 +1,10 @@
+const log = require('./log');
 const { google } = require('googleapis');
 const { createClient } = require('@supabase/supabase-js');
 const { DateTime } = require('luxon');
 
 if (!process.env.SUPABASE_URL || !process.env.SUPABASE_KEY) {
-  console.error('FATAL: SUPABASE_URL or SUPABASE_KEY is not set');
+  log.error('FATAL: SUPABASE_URL or SUPABASE_KEY is not set');
   process.exit(1);
 }
 
@@ -54,7 +55,7 @@ async function getPrimaryCalendarEmail(tokens) {
     const res = await calendar.calendars.get({ calendarId: 'primary' });
     return res.data.id || null;
   } catch (err) {
-    console.warn('⚠️  Could not read primary calendar id:', err.message);
+    log.warn('⚠️  Could not read primary calendar id:', err.message);
     return null;
   }
 }
@@ -66,7 +67,7 @@ async function revokeTokens(business) {
   try {
     await getOAuthClient().revokeToken(token);
   } catch (err) {
-    console.warn('⚠️  Google token revoke failed (clearing locally anyway):', err.message);
+    log.warn('⚠️  Google token revoke failed (clearing locally anyway):', err.message);
   }
 }
 
@@ -88,7 +89,7 @@ async function getCalendarClient(business) {
         google_token_expiry: tokens.expiry_date ? new Date(tokens.expiry_date).toISOString() : null,
       }).eq('id', business.id);
     } catch (err) {
-      console.warn('⚠️  Could not save refreshed Google token:', err.message);
+      log.warn('⚠️  Could not save refreshed Google token:', err.message);
     }
   });
   return google.calendar({ version: 'v3', auth: oauth2Client });
@@ -133,7 +134,7 @@ async function updateCalendarEvent(business, booking) {
     await calendar.events.patch({ calendarId: 'primary', eventId: booking.google_calendar_event_id, resource: { ...eventText(booking), ...(eventTimes(business, booking) || {}) } });
     return true;
   } catch (err) {
-    console.warn('⚠️  Could not update calendar event:', err.message);
+    log.warn('⚠️  Could not update calendar event:', err.message);
     return false;
   }
 }
@@ -141,7 +142,7 @@ async function updateCalendarEvent(business, booking) {
 async function createCalendarEvent(business, booking) {
   try {
     if (!business.google_access_token || !business.google_refresh_token) {
-      console.log('⚠️  Business has not connected Google Calendar — skipping calendar event');
+      log.info('⚠️  Business has not connected Google Calendar — skipping calendar event');
       return null;
     }
 
@@ -151,7 +152,7 @@ async function createCalendarEvent(business, booking) {
     const time = String(booking.appointment_time || '').slice(0, 5);
     const start = DateTime.fromISO(`${booking.appointment_date}T${time}`, { zone: tz });
     if (!start.isValid) {
-      console.error('❌ Invalid booking date/time for calendar event:', booking.appointment_date, booking.appointment_time);
+      log.error('❌ Invalid booking date/time for calendar event:', booking.appointment_date, booking.appointment_time);
       return null;
     }
     const end = start.plus({ minutes: booking.duration_minutes || 30 });
@@ -166,7 +167,7 @@ async function createCalendarEvent(business, booking) {
     };
 
     const response = await calendar.events.insert({ calendarId: 'primary', resource: event });
-    console.log('📅 Calendar event created:', response.data.id);
+    log.info('📅 Calendar event created:', response.data.id);
 
     await supabase
       .from('bookings')
@@ -175,9 +176,9 @@ async function createCalendarEvent(business, booking) {
 
     return response.data.id;
   } catch (error) {
-    console.error('❌ Calendar error:', error.message);
+    log.error('❌ Calendar error:', error.message);
     if (error.message?.includes('invalid_grant') || error.message?.includes('Token has been expired')) {
-      console.error('   ⚠️  Google token is expired or revoked — business needs to reconnect calendar');
+      log.error('   ⚠️  Google token is expired or revoked — business needs to reconnect calendar');
     }
     return null;
   }
@@ -198,7 +199,7 @@ async function getFreeBusy(business, calendarId, date, timezone) {
     const busy = response.data.calendars?.[calendarId]?.busy || [];
     return busy.map(b => ({ start: new Date(b.start), end: new Date(b.end) }));
   } catch (err) {
-    console.warn(`⚠️  getFreeBusy failed for calendar ${calendarId}:`, err.message);
+    log.warn(`⚠️  getFreeBusy failed for calendar ${calendarId}:`, err.message);
     return [];
   }
 }
@@ -210,12 +211,12 @@ async function deleteCalendarEvent(business, eventId) {
   try {
     const calendar = await getCalendarClient(business);
     await calendar.events.delete({ calendarId: 'primary', eventId });
-    console.log(`🗓️  Calendar event removed: ${eventId}`);
+    log.info(`🗓️  Calendar event removed: ${eventId}`);
     return true;
   } catch (err) {
     const code = err.code || (err.response && err.response.status);
     if (code === 404 || code === 410) return true;
-    console.warn('⚠️  Could not remove calendar event:', err.message);
+    log.warn('⚠️  Could not remove calendar event:', err.message);
     return false;
   }
 }

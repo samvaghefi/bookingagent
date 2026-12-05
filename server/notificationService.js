@@ -1,3 +1,4 @@
+const log = require('./log');
 const twilio = require('twilio');
 const sgMail = require('@sendgrid/mail');
 
@@ -19,7 +20,7 @@ const twilioClient = {
   messages: {
     create: async opts => {
       if (isFictionalNumber(opts && opts.to)) {
-        console.log(`SMS skipped: ${opts.to} is a fictional 555-01xx number (sample data)`);
+        log.info(`SMS skipped: ${opts.to} is a fictional 555-01xx number (sample data)`);
         return { sid: null, status: 'skipped' };
       }
       return realTwilio.messages.create(opts);
@@ -54,10 +55,10 @@ async function sendCustomerSMS(business, booking) {
       from: business.twilio_phone,   // fixed: was twilio_phone_number
       to: booking.customer_phone,
     });
-    console.log(`📱 SMS sent to ${booking.customer_phone}`);
+    log.info(`📱 SMS sent to ${booking.customer_phone}`);
     return true;
   } catch (error) {
-    console.error('SMS error:', error);
+    log.error('SMS error:', error);
     return false;
   }
 }
@@ -95,10 +96,10 @@ async function sendOwnerEmail(business, bookingOrSubject, alertText, { toShop = 
     }
 
     await sgMail.send(msg);
-    console.log(`📧 Owner email sent`);
+    log.info(`📧 Owner email sent`);
     return true;
   } catch (error) {
-    console.error('Owner email error:', error);
+    log.error('Owner email error:', error);
     return false;
   }
 }
@@ -249,11 +250,11 @@ async function sendWelcomeEmail(business) {
       html,
       text,
     });
-    console.log(`📧 Welcome email sent to ${business.email}`);
+    log.info(`📧 Welcome email sent to ${business.email}`);
     return true;
   } catch (error) {
     const detail = error.response?.body?.errors?.map(e => e.message).join('; ');
-    console.error(`Welcome email error (${error.code || 'no code'}): ${error.message}${detail ? ' | ' + detail : ''}`);
+    log.error(`Welcome email error (${error.code || 'no code'}): ${error.message}${detail ? ' | ' + detail : ''}`);
     return false;
   }
 }
@@ -330,10 +331,10 @@ async function sendInternalSignupNotification(business) {
       html,
       text,
     });
-    console.log(`📧 Internal signup notification sent for ${business.name}`);
+    log.info(`📧 Internal signup notification sent for ${business.name}`);
     return true;
   } catch (error) {
-    console.error('Internal signup notification error:', error);
+    log.error('Internal signup notification error:', error);
     return false;
   }
 }
@@ -349,10 +350,10 @@ async function sendPaymentFailedEmail(business) {
       subject: 'Action required: bimblyai payment failed',
       text,
     });
-    console.log(`📧 Payment failed email sent to ${business.email}`);
+    log.info(`📧 Payment failed email sent to ${business.email}`);
     return true;
   } catch (error) {
-    console.error('Payment failed email error:', error);
+    log.error('Payment failed email error:', error);
     return false;
   }
 }
@@ -366,10 +367,10 @@ async function sendQueueReadySMS(customerPhone, customerName, businessName, from
       from: fromPhone,
       to: customerPhone,
     });
-    console.log(`📱 Queue ready SMS sent to ${customerPhone}`);
+    log.info(`📱 Queue ready SMS sent to ${customerPhone}`);
     return true;
   } catch (error) {
-    console.error('Queue ready SMS error:', error);
+    log.error('Queue ready SMS error:', error);
     throw error;
   }
 }
@@ -381,10 +382,10 @@ async function sendQueueJoinedSMS({ customerPhone, customerName, businessName, p
   const body = require('./queueStatusPage').joinedMessage({ customerName, businessName, position, url });
   try {
     await twilioClient.messages.create({ body, from: fromPhone, to: customerPhone });
-    console.log(`📱 Queue joined SMS sent to ${customerPhone}`);
+    log.info(`📱 Queue joined SMS sent to ${customerPhone}`);
     return true;
   } catch (error) {
-    console.error('Queue joined SMS error:', error.message);
+    log.error('Queue joined SMS error:', error.message);
     return false;
   }
 }
@@ -412,10 +413,10 @@ async function sendReminderSMS(business, booking) {
       from: business.twilio_phone,
       to: booking.customer_phone,
     });
-    console.log(`⏰ Reminder SMS sent to ${booking.customer_phone}`);
+    log.info(`⏰ Reminder SMS sent to ${booking.customer_phone}`);
     return true;
   } catch (error) {
-    console.error('Reminder SMS error:', error);
+    log.error('Reminder SMS error:', error);
     return false;
   }
 }
@@ -455,10 +456,10 @@ async function sendRescheduleSMS(business, booking) {
   if (!booking.customer_phone || !business.twilio_phone) return false;
   try {
     await twilioClient.messages.create({ body: rescheduleMessage(business, booking), from: business.twilio_phone, to: booking.customer_phone });
-    console.log(`✉️  Booking-changed SMS sent to ${booking.customer_phone}`);
+    log.info(`✉️  Booking-changed SMS sent to ${booking.customer_phone}`);
     return true;
   } catch (error) {
-    console.error('Booking-changed SMS error:', error.message);
+    log.error('Booking-changed SMS error:', error.message);
     return false;
   }
 }
@@ -467,10 +468,10 @@ async function sendCancellationSMS(business, booking) {
   if (!booking.customer_phone || !business.twilio_phone) return false;
   try {
     await twilioClient.messages.create({ body: cancellationMessage(business, booking), from: business.twilio_phone, to: booking.customer_phone });
-    console.log(`✉️  Cancellation SMS sent to ${booking.customer_phone}`);
+    log.info(`✉️  Cancellation SMS sent to ${booking.customer_phone}`);
     return true;
   } catch (error) {
-    console.error('Cancellation SMS error:', error.message);
+    log.error('Cancellation SMS error:', error.message);
     return false;
   }
 }
@@ -501,10 +502,10 @@ async function sendDepositSMS(customerPhone, customerName, businessName, deposit
       from: fromPhone,
       to: customerPhone,
     });
-    console.log(`📱 Deposit SMS sent to ${customerPhone}`);
+    log.info(`📱 Deposit SMS sent to ${customerPhone}`);
     return true;
   } catch (error) {
-    console.error('Deposit SMS error:', error);
+    log.error('Deposit SMS error:', error);
     return false;
   }
 }
