@@ -23,7 +23,7 @@ const { getTokensFromCode, createCalendarEvent, getPrimaryCalendarEmail } = requ
 const { bookedMessage, handleCheckAvailability, checkBeforeBooking, incompleteBookingMessage, handleLookupService, fillFromCall, identifyCallerReply } = require('./callTools');
 const { callerOnFile } = require('./clientService');
 const { rememberAvailable, confirmedSlot, rememberCaller, callerDetails, countFailedBooking } = require('./callMemory');
-const { clearCallerPhoneAlias, isAiPreview } = require('./aiPreview');
+const { clearCallerPhoneAlias } = require('./aiPreview');
 const stripe = require('stripe')(
   process.env.TEST_MODE === 'true'
     ? process.env.STRIPE_TEST_SECRET_KEY
@@ -418,9 +418,9 @@ app.post('/webhook/booking', security.vapiWebhookAuth(), async (req, res) => {
       }
 
       // identifyCaller: returning client? From caller ID only, never a spoken number.
-      // Their last visit ("same as last time?") only for voice AI preview shops for now.
+      // With their last visit, for "same as last time?" (every shop since 2026-12-04).
       for (const tc of toolCalls.filter(t => t.function?.name === 'identifyCaller')) {
-        const onFile = await callerOnFile(business, phoneNumber, { withLastVisit: isAiPreview(business) });
+        const onFile = await callerOnFile(business, phoneNumber, { withLastVisit: true });
         const result = identifyCallerReply(onFile, business.timezone || undefined);
         console.log('🪪 identifyCaller →', onFile.kind);
         results.push({ toolCallId: tc.id, result });

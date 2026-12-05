@@ -37,7 +37,7 @@ test('every shop gets returning callers (rolled out 2026-12-04)', () => {
   const { callToolDefs } = require('../../server/vapiService');
   expect(callToolDefs(shop('owner@realshop.ca')).map(d => d.function.name)).toContain('identifyCaller');
   const prompt = buildSystemPrompt(shop('owner@realshop.ca'));
-  for (const line of ['call identifyCaller (once per call)', 'Never ask whether this is their first visit', 'use exactly the letters they said']) expect(prompt).toContain(line);
+  for (const line of ['call identifyCaller (once per call)', 'Never ask whether this is their first visit', 'use exactly the letters they said', 'The one exception']) expect(prompt).toContain(line);
 });
 
 test('every shop gets the 2026-12-03 Framar call fixes (rolled out 2026-12-04)', () => {

@@ -341,7 +341,7 @@ async function handleLookupService(business, args = {}) {
 // Step 3, "same as last time" (decided with the user 2026-12-04): offered once, only after the
 // caller confirms who they are; only the service and team member of their most recent visit
 // are ever said (never its date, price or notes); "what's on file?" gets that and nothing more.
-function lastVisitLines(visit) {
+function sameAsLastTimeLines(visit) {
   if (!visit || !visit.service) return [];
   const what = visit.teamMember ? `${visit.service} with ${visit.teamMember}` : visit.service;
   const plain = visit.teamMember ? `the service "${visit.service}" with ${visit.teamMember}` : `the service "${visit.service}"`;
@@ -380,7 +380,7 @@ function identifyCallerCore(onFile) {
       `Ask "Am I speaking with ${first}?" using the first name only. Never say their last name or anything else about them or their visits, even if they ask what's on file${onFile.lastVisit ? ', except their last visit as described below, once they have confirmed who they are' : ''}.`,
       `If they say yes: call saveCallerDetails with customerName "${full}" and don't ask for their name again (if they spell or correct it, use their version). Don't ask who the appointment is for; only if the caller says it's for someone else, ask that person's full name.`,
       `If they say no, or someone else is calling: say "No problem", ask for their full name as usual, and don't mention ${first} again.`,
-      ...lastVisitLines(onFile.lastVisit),
+      ...sameAsLastTimeLines(onFile.lastVisit),
     ].join(' ');
   }
   return `This number has no past visits on file, so treat them as a new caller. ${asNew}`;

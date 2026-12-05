@@ -815,7 +815,6 @@
     },
     {
       "id": "same-as-last-time",
-      "previewOnly": true,
       "covers": "returning caller offered the same as last time (most recent visit: Skin Fade with Jordan) and takes it",
       "onFile": {
         "clients": [
@@ -884,7 +883,6 @@
     },
     {
       "id": "last-time-not-offered-when-stated",
-      "previewOnly": true,
       "covers": "returning caller already said what they want: no same-as-last-time offer",
       "onFile": {
         "clients": [
@@ -948,7 +946,6 @@
     },
     {
       "id": "on-file-last-visit",
-      "previewOnly": true,
       "covers": "confirmed caller asks what's on file: only the last visit's service and team member",
       "onFile": {
         "clients": [
@@ -1018,7 +1015,6 @@
     },
     {
       "id": "last-time-member-left",
-      "previewOnly": true,
       "covers": "last visit was with someone who has left (Taylor): offer the service only",
       "onFile": {
         "clients": [
@@ -1087,7 +1083,6 @@
     },
     {
       "id": "last-time-someone-else",
-      "previewOnly": true,
       "covers": "someone else on a regular's phone never hears the regular's last visit",
       "onFile": {
         "clients": [

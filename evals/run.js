@@ -144,8 +144,8 @@ async function answerToolCalls(uses, call, log) {
       ? { kind: 'hidden' }
       : clientService.callerOnFileFrom({
         ...(call.onFile || {}), today: NOW.toISODate(),
-        // last visit ("same as last time?"), as index.js does for preview shops
-        lastVisit: aiPreview.isAiPreview(biz) ? { services: SPEC.services, team: SPEC.shop.team_members || [] } : null,
+        // last visit ("same as last time?"), as index.js does
+        lastVisit: { services: SPEC.services, team: SPEC.shop.team_members || [] },
       });
     results[u.id] = callTools.identifyCallerReply(onFile, biz.timezone);
   }
