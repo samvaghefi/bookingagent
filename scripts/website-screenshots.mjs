@@ -60,7 +60,11 @@ async function clickText(page, selector, re) {
 const browser = await puppeteer.launch({ headless: 'new' });
 const page = await browser.newPage();
 await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 2 });
-if (process.env.TOKEN) {
+// Customer pages (booking page, walk-in check-in, place in line) need no sign-in
+const CUSTOMER_ONLY = ONLY.length > 0 && ONLY.every(n => ['public-booking', 'public-booking-pay', 'walkin-checkin', 'place-in-line'].includes(n));
+if (CUSTOMER_ONLY) {
+  // no sign-in
+} else if (process.env.TOKEN) {
   await page.goto(`${BASE}/dashboard/?token=${process.env.TOKEN}`, { waitUntil: 'networkidle2' });
 } else {
   await page.goto(BASE + '/login', { waitUntil: 'networkidle2' });
