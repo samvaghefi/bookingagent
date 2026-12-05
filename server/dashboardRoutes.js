@@ -495,8 +495,8 @@ router.post('/api/bookings', async (req, res) => {
 
     let { data: booking, error } = await supabase.from('bookings').insert(record).select().single();
     if (error && /booked_by/.test(error.message || '')) {
-      // Column not added yet (scripts/migrations/add-booked-by.sql): save without the name
-      log.warn('bookings.booked_by missing — run scripts/migrations/add-booked-by.sql');
+      // Column not added yet (scripts/migrations/20261112150808_add_booked_by.sql): save without the name
+      log.warn('bookings.booked_by missing — run scripts/migrations/20261112150808_add_booked_by.sql');
       const { booked_by, ...withoutName } = record;
       ({ data: booking, error } = await supabase.from('bookings').insert(withoutName).select().single());
     }
