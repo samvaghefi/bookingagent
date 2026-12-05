@@ -3,7 +3,7 @@
 // The dashboard is compiled at server start; a syntax error there would stop
 // the deploy. Build it here so CI catches it first.
 
-const { build, sourceFiles } = require('../../server/dashboardBundle');
+const { build, sourceFiles, usedReactApis } = require('../../server/dashboardBundle');
 
 test('dashboard/src builds into one bundle with React included', () => {
   const b = build();
@@ -18,4 +18,14 @@ test('source files are numbered so their order is explicit', () => {
   const files = sourceFiles();
   expect(files[0]).toBe('01-core.jsx');
   expect(files[files.length - 1]).toMatch(/-app\.jsx$/);
+});
+
+test('every React/ReactDOM function the dashboard calls exists in the bundled build', () => {
+  // ReactDOM in the bundle = react-dom + createRoot from react-dom/client (see dashboardBundle.js)
+  const React = require('react');
+  const ReactDOM = { ...require('react-dom'), createRoot: require('react-dom/client').createRoot };
+  const used = usedReactApis();
+  expect(used.ReactDOM).toEqual(expect.arrayContaining(['createRoot', 'createPortal']));
+  for (const name of used.React) expect(typeof React[name]).not.toBe('undefined');
+  for (const name of used.ReactDOM) expect(typeof ReactDOM[name]).toBe('function');
 });

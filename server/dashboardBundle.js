@@ -34,7 +34,11 @@ function build() {
   if (!files.length) throw new Error('dashboard/src has no NN-name.jsx files');
   const contents = [
     "import React from 'react';",
-    "import ReactDOM from 'react-dom/client';",
+    // The global ReactDOM of the old CDN build had both createRoot (react-dom/client)
+    // and createPortal (react-dom); the dashboard uses both.
+    "import * as ReactDOMBase from 'react-dom';",
+    "import { createRoot } from 'react-dom/client';",
+    "const ReactDOM = { ...ReactDOMBase, createRoot };",
     ...files.map(f => `\n// ── ${f} ──\n` + fs.readFileSync(path.join(SRC_DIR, f), 'utf8')),
   ].join('\n');
 
@@ -87,4 +91,11 @@ function routes(express) {
   return router;
 }
 
-module.exports = { build, routes, sourceFiles, SCRIPT_MARKER };
+// React / ReactDOM functions the source calls (React.x, ReactDOM.x)
+function usedReactApis() {
+  const src = sourceFiles().map(f => fs.readFileSync(path.join(SRC_DIR, f), 'utf8')).join('\n');
+  const names = re => [...new Set([...src.matchAll(re)].map(m => m[1]))];
+  return { React: names(/\bReact\.(\w+)/g), ReactDOM: names(/\bReactDOM\.(\w+)/g) };
+}
+
+module.exports = { build, routes, sourceFiles, usedReactApis, SCRIPT_MARKER };
