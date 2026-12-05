@@ -1,8 +1,8 @@
 /** @type {import('jest').Config} */
 module.exports = {
   testEnvironment: 'node',
-  testMatch: ['**/tests/**/*.test.js', '!**/tests/phase1.test.js'],
-  testPathIgnorePatterns: ['/node_modules/', 'tests/phase1.test.js'],
+  testMatch: ['**/tests/**/*.test.js'],
+  testPathIgnorePatterns: ['/node_modules/'],
   collectCoverageFrom: [
     'server/**/*.js',
     '!server/index.js',   // integration entry point; tested via supertest
